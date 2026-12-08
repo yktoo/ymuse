@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Ground rules
+
+- Never run `git commit`. When work is done, propose a commit message for the user to use instead. The message must not include any Claude tags or annotations (no `Co-Authored-By: Claude…`, `Claude-Session:` or "Generated with Claude Code" lines).
+
+## Project
+
+Ymuse is a GTK3 desktop client for Music Player Daemon (MPD), written in Go using `gotk3` (GTK bindings, cgo), `gompd` (MPD protocol), `godbus` (XDG settings portal) and `op/go-logging`.
+
+Build dependencies (Debian/Ubuntu): `libgtk-3-dev libgdk-pixbuf2.0-dev libglib2.0-dev gettext`. Builds are slow the first time because gotk3 is cgo-heavy.
+
+## Commands
+
+```bash
+go generate                 # compiles resources/i18n/*.po -> resources/i18n/generated/<lang>/LC_MESSAGES/ymuse.mo (needs msgfmt)
+go build                    # produces ./ymuse in the repo root
+./ymuse -v                  # run with INFO logging; -vv for DEBUG
+
+go test ./...               # all tests
+go test ./internal/util -run TestFormatSeconds   # single test
+gofmt -l .                  # CI fails if this prints anything
+
+resources/scripts/update-pot   # refresh resources/i18n/ymuse.pot from .glade files (xgettext --join-existing)
+goreleaser release --clean --skip=publish --snapshot   # local DEB/RPM build
+```
+
+Tests in `internal/player` call `gtk.Init` and need a display; headless, run them under Xvfb (`DISPLAY=:99 Xvfb :99 &`), as CI does.
+
+CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v*` tags: `go generate`, gofmt check, `go test`, then goreleaser + snap build; tags publish a release and a stable snap, `dev` publishes an edge snap.
+
+## Architecture
+
+- `ymuse.go` — entry point: initialises gettext (`glib.InitI18n`), logging level from flags, creates the `gtk.Application` and on `activate` builds `player.MainWindow`. `version`/`commit`/`date` are injected by goreleaser ldflags.
+- `internal/config` — singleton `config.GetConfig()` (lazy-loaded JSON at `$XDG_CONFIG_HOME/ymuse/config.json`, defaults in `newConfig()`); `model.go` defines the MPD track attribute table (`MpdTrackAttributes`, `MTAttr*` IDs) driving queue columns, sorting and search, plus the queue list-store column indices.
+- `internal/util` — pure helpers (`util.go`, unit-tested) and GTK widget/dialog helpers (`ui-util.go`).
+- `internal/player` — all the UI and MPD logic:
+  - **UI definitions live in Glade files** under `internal/player/glade/`, embedded via `//go:embed` in `resources.go`. A window/dialog struct declares exported fields whose **names must match Glade object IDs**; `Builder.BindWidgets` (reflection, `builder.go`) fills them by name and type. Signal handlers are wired by name with `builder.ConnectSignals(map[string]interface{}{...})` (see `NewMainWindow`). Adding a widget = add it in Glade with an ID + add a same-named exported pointer field.
+  - `main-window.go` — the big `MainWindow` (queue, library, streams, player bar, actions/shortcuts, theme handling). Other dialogs: `prefs.go`, `outputs.go`, plus MPD info and shortcuts windows.
+  - `connector.go` — `Connector` owns the `mpd.Client` and runs background goroutines: a connect/heartbeat loop and an MPD `idle` watcher. It reports via callbacks (`onStatusChange`, `onHeartbeat`, `onSubsystemChange(subsystem)`). Use `connector.IfConnected(func(client))` for MPD calls; it holds the client mutex.
+  - `libpath.go` — library browsing model: `LibraryPath` is a stack of `LibraryPathElement`s (filesystem, genres/artists/albums, playlists, search, …). Elements marshal to strings so the current path is persisted in config (`LibraryPath`) and converted to MPD filters via `AsFilter()`.
+
+### Threading rule
+
+GTK must only be touched on the main loop. Anything arriving from a goroutine (connector callbacks, DBus signal watcher, timers) must hop to the UI via `glib.IdleAdd(...)` — see `onConnectorSubsystemChange`, which maps MPD subsystems (`player`, `playlist`, `mixer`, `options`, `database`, `stored_playlist`, …) to the corresponding `update*` methods. Callbacks are ignored until the window is mapped (`w.mapped`).
+
+### Theme
+
+Light/dark variant follows the XDG Settings portal (`org.freedesktop.appearance color-scheme`) over DBus: `isSystemDarkMode`, `updateThemeSetting`, `watchThemeChanges` in `main-window.go`.
+
+### i18n
+
+User-visible strings in Go go through `glib.Local(...)`; Glade strings are marked translatable in the `.glade` files. Translations are `resources/i18n/*.po`; the compiled `generated/` directory is build output from `go generate`.
