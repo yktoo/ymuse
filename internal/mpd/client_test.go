@@ -41,14 +41,10 @@ func TestQuote(t *testing.T) {
 	}
 }
 
-var (
-	benchmarkQuoteInput  = quoteTests[len(quoteTests)-1].source
-	benchmarkQuoteOutput = ""
-)
-
 func BenchmarkQuote(b *testing.B) {
-	for i := 0; i < b.N; i++ {
-		benchmarkQuoteOutput = quote(benchmarkQuoteInput)
+	input := quoteTests[len(quoteTests)-1].source
+	for b.Loop() {
+		quote(input)
 	}
 }
 

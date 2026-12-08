@@ -550,16 +550,14 @@ func (c *Client) PlaylistInfo(start, end int) ([]Attrs, error) {
 	case start < 0 && end < 0:
 		// Request all playlist items.
 		cmd = c.Command("playlistinfo")
-	case start >= 0 && end >= 0:
-		// Request this range of playlist items.
-		cmd = c.Command("playlistinfo %d:%d", start, end)
-	case start >= 0 && end < 0:
+	case start < 0:
+		return nil, errors.New("negative start index")
+	case end < 0:
 		// Request the single playlist item at this position.
 		cmd = c.Command("playlistinfo %d", start)
-	case start < 0 && end >= 0:
-		return nil, errors.New("negative start index")
 	default:
-		panic("unreachable")
+		// Request this range of playlist items.
+		cmd = c.Command("playlistinfo %d:%d", start, end)
 	}
 	return cmd.AttrsList("file")
 }
@@ -572,16 +570,14 @@ func (c *Client) SetPriority(priority, start, end int) error {
 	switch {
 	case start < 0 && end < 0:
 		return errors.New("negative start and end index")
-	case start >= 0 && end >= 0:
-		// Update the prio for this range of playlist items.
-		return c.Command("prio %d %d:%d", priority, start, end).OK()
-	case start >= 0 && end < 0:
+	case start < 0:
+		return errors.New("negative start index")
+	case end < 0:
 		// Update the prio for a single playlist item at this position.
 		return c.Command("prio %d %d", priority, start).OK()
-	case start < 0 && end >= 0:
-		return errors.New("negative start index")
 	default:
-		panic("unreachable")
+		// Update the prio for this range of playlist items.
+		return c.Command("prio %d %d:%d", priority, start, end).OK()
 	}
 }
 
