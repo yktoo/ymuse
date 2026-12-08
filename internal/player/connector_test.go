@@ -268,6 +268,7 @@ func TestConnector_StopWhileRequestStalled(t *testing.T) {
 	// A request to the stalled MPD holds the client lock until it times out (mpdCommandTimeout is long): Stop() must not
 	// wait for it
 	f.Stall()
+	// The request fails once Stop() aborts it, which is expected
 	go c.IfConnected(func(client *mpd.Client) { _, _ = client.Status() })
 	time.Sleep(100 * time.Millisecond)
 	within(t, time.Second, "Stop()", c.Stop)

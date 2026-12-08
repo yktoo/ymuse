@@ -73,7 +73,7 @@ func TestDial_Password(t *testing.T) {
 	if _, err := c.Status(); err != nil {
 		t.Errorf("Status() after authentication failed: %v", err)
 	}
-	_ = c.Close()
+	teardown(c, t)
 
 	// Wrong password
 	var mpdErr Error
@@ -86,7 +86,7 @@ func TestDial_Password(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dial() without password failed: %v", err)
 	}
-	defer c.Close()
+	defer teardown(c, t)
 	if _, err := c.Status(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorPermission {
 		t.Errorf("Status() without password error = %v, want code %v", err, ErrorPermission)
 	}
@@ -102,7 +102,7 @@ func TestClient_Timeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer teardown(c, t)
 
 	srv.Stall()
 	within(t, time.Second, "Status()", func() { _, err = c.Status() })
@@ -135,7 +135,7 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer teardown(c, t)
 
 	start := time.Now()
 	files, err := c.GetFiles()
@@ -169,7 +169,7 @@ func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 	time.Sleep(200 * time.Millisecond)
 	srv.Notify("player")
@@ -187,8 +187,8 @@ func TestWatcher_CloseStalled(t *testing.T) {
 	// Leave an event unread, and make the server unresponsive
 	srv.Notify("player")
 	srv.Stall()
-	within(t, 500*time.Millisecond, "Close()", func() { _ = w.Close() })
-	within(t, 500*time.Millisecond, "second Close()", func() { _ = w.Close() })
+	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
+	within(t, 500*time.Millisecond, "second Close()", func() { teardown(w, t) })
 }
 
 func TestWatcher_ServerKilled(t *testing.T) {
@@ -197,7 +197,7 @@ func TestWatcher_ServerKilled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 	srv.Kill()
 
@@ -216,7 +216,7 @@ func TestWatcher_ServerKilled(t *testing.T) {
 		for range w.Error {
 		}
 	})
-	within(t, 500*time.Millisecond, "Close()", func() { _ = w.Close() })
+	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
 }
 
 func TestClient_ReadPictureWithoutPicture(t *testing.T) {
@@ -284,11 +284,14 @@ func TestWatcher_SubsystemsAfterServerKilled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 	srv.Kill()
 	select {
-	case <-w.Error:
+	case err := <-w.Error:
+		if err == nil {
+			t.Error("got nil error, want the connection error")
+		}
 	case <-time.After(time.Second):
 		t.Fatal("no error reported after the server was killed")
 	}
@@ -301,7 +304,7 @@ func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer teardown(c, t)
 
 	// Two concurrent requests to a stalled server: the second one is queued behind the first one, which times out and
 	// closes the connection. Both must report the timeout
@@ -360,7 +363,7 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer teardown(w, t)
 
 	var mpdErr Error
 	select {

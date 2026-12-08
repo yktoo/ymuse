@@ -162,8 +162,9 @@ func (c *Client) cmdLocked(format string, args ...any) (uint, error) {
 }
 
 func (c *Client) printfLine(format string, args ...any) error {
-	fmt.Fprintf(c.text.W, format, args...)
-	c.text.W.WriteByte('\n')
+	// Errors writing to the buffer are sticky and returned by Flush()
+	_, _ = fmt.Fprintf(c.text.W, format, args...)
+	_ = c.text.W.WriteByte('\n')
 	if err := c.text.W.Flush(); err != nil {
 		return c.fail(err)
 	}

@@ -7,6 +7,7 @@ package mpd
 import (
 	"context"
 	"errors"
+	"io"
 	"reflect"
 	"sync"
 	"testing"
@@ -88,9 +89,10 @@ func localDial(t *testing.T) *Client {
 	return cli
 }
 
-func teardown(cli *Client, t *testing.T) {
-	if err := cli.Close(); err != nil {
-		t.Errorf("Client.Close() = %s need nil", err)
+// teardown closes a client or a watcher, failing the test on error. It's safe to call from another goroutine.
+func teardown(c io.Closer, t *testing.T) {
+	if err := c.Close(); err != nil {
+		t.Errorf("Close() = %s need nil", err)
 	}
 }
 
@@ -424,7 +426,8 @@ func TestPlaylistFunctions(t *testing.T) {
 	if !attrsListEqual(playlist, attrs[1:]) {
 		t.Fatalf("PlaylistContents returned %v; want %v", playlist, attrs[1:])
 	}
-	cli.PlaylistRemove("Test Playlist 2")
+	// Remove the rename target, if any; it may well not exist
+	_ = cli.PlaylistRemove("Test Playlist 2")
 	if err = cli.PlaylistRename("Test Playlist", "Test Playlist 2"); err != nil {
 		t.Fatalf("Client.PlaylistRename failed: %s\n", err)
 	}

@@ -104,7 +104,9 @@ func (w *Watcher) consume() {
 			// The watch goroutine is finished, and the channels are closed
 			return
 		case <-w.Event:
-		case <-w.Error:
+		case err := <-w.Error:
+			// Errors pending from before the change are obsolete
+			_ = err
 		default:
 			return
 		}
@@ -132,6 +134,7 @@ func (w *Watcher) Subsystems(names ...string) {
 		w.names <- names
 	}
 	w.consume()
+	// If this fails, the connection is unusable, and the watch goroutine reports that once idle fails
 	_ = w.conn.noIdle()
 }
 

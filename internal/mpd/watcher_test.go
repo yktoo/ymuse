@@ -78,7 +78,7 @@ func TestWatcher(t *testing.T) {
 
 	srv := testServer(t)
 	w := localWatch(t, "player")
-	defer w.Close()
+	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 
 	if err := c.Play(-1); err != nil { // player change
@@ -103,7 +103,7 @@ func TestWatcher(t *testing.T) {
 func TestWatcher_Notify(t *testing.T) {
 	srv := testServer(t)
 	w := localWatch(t)
-	defer w.Close()
+	defer teardown(w, t)
 	for _, name := range []string{"mixer", "options", "database"} {
 		waitIdle(t, srv, 1)
 		srv.Notify(name)

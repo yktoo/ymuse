@@ -150,7 +150,7 @@ func ListBoxScrollToSelected(listBox *gtk.ListBox) {
 	// If there's selection
 	if row := listBox.GetSelectedRow(); row != nil {
 		// Convert the row's Y coordinate into the list box's coordinate
-		if _, y, _ := row.TranslateCoordinates(listBox, 0, 0); y >= 0 {
+		if _, y, err := row.TranslateCoordinates(listBox, 0, 0); err == nil && y >= 0 {
 			// Scroll the vertical adjustment to center the row in the viewport
 			if adj := listBox.GetAdjustment(); adj != nil {
 				_, rowHeight := row.GetPreferredHeight()

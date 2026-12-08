@@ -212,27 +212,34 @@ func newServer() *server {
 	return s
 }
 
+// printf writes a response line to the client. A write error means the client is gone: it's ignored, as the next read
+// from the connection fails as well, which ends the session.
+func printf(p *textproto.Conn, format string, args ...any) {
+	_ = p.PrintfLine(format, args...)
+}
+
 func writeBinaryChunk(p *textproto.Conn, data []byte, offset, length int) {
-	p.PrintfLine("size: %d", len(data))
+	printf(p, "size: %d", len(data))
 	if offset+length > len(data) {
 		length = len(data) - offset
 	}
-	p.PrintfLine("binary: %d", length)
-	// Can't use p.PrintfLine() for writing bytes since it'd terminate the data with \r\n instead of just \n
-	p.W.Write(data[offset : offset+length])
-	p.W.WriteByte('\n')
+	printf(p, "binary: %d", length)
+	// Can't use printf() for writing bytes since it'd terminate the data with \r\n instead of just \n. Errors writing
+	// to the buffer are sticky, and get handled when the next line is printed
+	_, _ = p.W.Write(data[offset : offset+length])
+	_ = p.W.WriteByte('\n')
 }
 
 func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) (cmdOk, closed bool) {
 	if len(args) < 1 {
-		p.PrintfLine("No command given")
+		printf(p, "No command given")
 		return
 	}
-	ack := func(format string, a ...any) error {
-		return p.PrintfLine("ACK {"+args[0]+"} "+format, a...)
+	ack := func(format string, a ...any) {
+		printf(p, "ACK {%s} %s", args[0], fmt.Sprintf(format, a...))
 	}
-	ackWithCode := func(code int, format string, a ...any) error {
-		return p.PrintfLine(fmt.Sprintf("ACK [%d@0] {%s} %s", code, args[0], format), a...)
+	ackWithCode := func(code int, format string, a ...any) {
+		printf(p, "ACK [%d@0] {%s} %s", code, args[0], fmt.Sprintf(format, a...))
 	}
 	switch args[0] {
 	case "close":
@@ -245,7 +252,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		}
 		if args[1] == "file" {
 			for _, a := range s.database {
-				p.PrintfLine("file: %s", a["file"])
+				printf(p, "file: %s", a["file"])
 			}
 		}
 	case "listallinfo":
@@ -253,38 +260,38 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			ack("too few arguments")
 			return
 		}
-		p.PrintfLine("OK")
+		printf(p, "OK")
 	case "lsinfo":
 		if len(args) < 2 || args[1] == "" {
 			ack("too few arguments")
 			return
 		}
 		for _, a := range s.database {
-			p.PrintfLine("file: %s", a["file"])
-			p.PrintfLine("Last-Modified: 2014-07-02T12:32:26Z")
-			p.PrintfLine("Artist: Newcleus")
-			p.PrintfLine("Title: Jam On It")
-			p.PrintfLine("Track: 02")
+			printf(p, "file: %s", a["file"])
+			printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
+			printf(p, "Artist: Newcleus")
+			printf(p, "Title: Jam On It")
+			printf(p, "Track: 02")
 		}
 		for _, a := range []string{
 			"music/Buck 65 - Dirtbike 1",
 			"music/Howlin' Wolf - Moanin' in the Moonlight",
 		} {
-			p.PrintfLine("directory: %s", a)
+			printf(p, "directory: %s", a)
 		}
-		p.PrintfLine("playlist: BBC 6 Music.m3u")
+		printf(p, "playlist: BBC 6 Music.m3u")
 	case "readcomments":
 		if len(args) < 2 || args[1] == "" {
 			ack("too few arguments")
 			return
 		}
 
-		p.PrintfLine("TITLE: Jam On It")
-		p.PrintfLine("ARTIST: Newcleus")
-		p.PrintfLine("ALBUM: Jam on Revenge")
+		printf(p, "TITLE: Jam On It")
+		printf(p, "ARTIST: Newcleus")
+		printf(p, "ALBUM: Jam on Revenge")
 	case "listplaylists":
 		for k := range s.playlists {
-			p.PrintfLine("playlist: %s", k)
+			printf(p, "playlist: %s", k)
 		}
 	case "playlistinfo":
 		var rng []string
@@ -328,7 +335,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			return
 		}
 		for i := start; i < end; i++ {
-			p.PrintfLine("file: %s", s.database[s.currentPlaylist.At(i)]["file"])
+			printf(p, "file: %s", s.database[s.currentPlaylist.At(i)]["file"])
 		}
 	case "listplaylistinfo":
 		if len(args) < 2 {
@@ -341,7 +348,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			return
 		}
 		for i := 0; i < pl.Len(); i++ {
-			p.PrintfLine("file: %s", s.database[pl.At(i)]["file"])
+			printf(p, "file: %s", s.database[pl.At(i)]["file"])
 		}
 	case "playlistadd":
 		if len(args) != 3 {
@@ -406,19 +413,19 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			ack("wrong number of arguments")
 			return
 		}
-		old, new := args[1], args[2]
-		_, ok := s.playlists[old]
+		oldVal, newVal := args[1], args[2]
+		_, ok := s.playlists[oldVal]
 		if !ok {
-			ack("playlist %s does not exist", old)
+			ack("playlist %s does not exist", oldVal)
 			return
 		}
-		_, ok = s.playlists[new]
+		_, ok = s.playlists[newVal]
 		if ok {
-			ack("playlist %s already exists", new)
+			ack("playlist %s already exists", newVal)
 			return
 		}
-		s.playlists[new] = s.playlists[old]
-		delete(s.playlists, old)
+		s.playlists[newVal] = s.playlists[oldVal]
+		delete(s.playlists, oldVal)
 	case "load":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
@@ -462,7 +469,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			}
 		}
 		id := s.currentPlaylist.Insert(pos, i)
-		p.PrintfLine("Id: %d", id)
+		printf(p, "Id: %d", id)
 	case "prio":
 		if len(args) != 3 {
 			ack("wrong number of arguments")
@@ -602,13 +609,13 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		}
 	case "status":
 		state := s.state
-		p.PrintfLine("state: %s", state)
+		printf(p, "state: %s", state)
 	case "update", "rescan":
 		if len(args) < 2 || args[1] == "" {
 			ack("too few arguments")
 			return
 		}
-		p.PrintfLine("updating_db: 1")
+		printf(p, "updating_db: 1")
 	case "ping":
 	case "currentsong":
 		if s.currentPlaylist.Len() == 0 {
@@ -617,7 +624,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		if s.pos >= s.currentPlaylist.Len() {
 			s.pos = 0
 		}
-		p.PrintfLine("file: %s", s.database[s.currentPlaylist.At(s.pos)]["file"])
+		printf(p, "file: %s", s.database[s.currentPlaylist.At(s.pos)]["file"])
 	case "albumart":
 		if len(args) < 2 || len(args) > 3 {
 			ack("wrong number of arguments")
@@ -679,12 +686,12 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		}
 
 	case "outputs":
-		p.PrintfLine("outputid: 0")
-		p.PrintfLine("outputenabled: 1")
-		p.PrintfLine("outputname: downstairs")
-		p.PrintfLine("outputid: 1")
-		p.PrintfLine("outputenabled: 0")
-		p.PrintfLine("outputname: upstairs")
+		printf(p, "outputid: 0")
+		printf(p, "outputenabled: 1")
+		printf(p, "outputname: downstairs")
+		printf(p, "outputid: 1")
+		printf(p, "outputenabled: 0")
+		printf(p, "outputname: upstairs")
 	case "disableoutput", "enableoutput":
 	case "sticker":
 		if len(args) < 4 {
@@ -714,7 +721,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 				ack("no such sticker %q", name)
 				return
 			}
-			p.PrintfLine("sticker: %s", stk)
+			printf(p, "sticker: %s", stk)
 
 		case "set":
 			if len(args) < 6 {
@@ -752,7 +759,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 				return
 			}
 			for _, stk := range v.Sorted() {
-				p.PrintfLine("sticker: %s", stk)
+				printf(p, "sticker: %s", stk)
 			}
 
 		case "find":
@@ -764,17 +771,17 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 
 			for file, v := range s.songStickers {
 				if stk := v.Get(name); stk != nil {
-					p.PrintfLine("file: %s", file)
-					p.PrintfLine("sticker: %s", stk)
+					printf(p, "file: %s", file)
+					printf(p, "sticker: %s", stk)
 				}
 			}
 		}
 	default:
-		p.PrintfLine("ACK [5@0] {} unknown command %q", args[0])
+		printf(p, "ACK [5@0] {} unknown command %q", args[0])
 		return
 	}
 	cmdOk = true
-	p.PrintfLine("%s", okLine)
+	printf(p, "%s", okLine)
 	return
 }
 
@@ -869,8 +876,8 @@ func (s *server) writeIdleResponse(p *textproto.Conn, id uint, endIdle, connDone
 	select {
 	case name := <-req.eventc:
 		s.idlers.Add(-1)
-		p.PrintfLine("changed: %s", name)
-		p.PrintfLine("OK")
+		printf(p, "changed: %s", name)
+		printf(p, "OK")
 		// Wait for the next request, which ends idle
 		select {
 		case <-endIdle:
@@ -879,7 +886,7 @@ func (s *server) writeIdleResponse(p *textproto.Conn, id uint, endIdle, connDone
 		}
 	case <-endIdle:
 		s.idlers.Add(-1)
-		p.PrintfLine("OK")
+		printf(p, "OK")
 	case <-connDone:
 		s.idlers.Add(-1)
 	case <-s.quit:
@@ -1176,7 +1183,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 	p.StartRequest(id)
 	p.EndRequest(id)
 	p.StartResponse(id)
-	p.PrintfLine("OK MPD 0.23.0")
+	printf(p, "OK MPD 0.23.0")
 	p.EndResponse(id)
 
 	authenticated := f.password == ""
@@ -1216,16 +1223,16 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 			p.StartResponse(id)
 			if len(req.args) == 2 && req.args[1] == f.password {
 				authenticated = true
-				p.PrintfLine("OK")
+				printf(p, "OK")
 			} else {
-				p.PrintfLine("ACK [3@0] {password} incorrect password")
+				printf(p, "ACK [3@0] {password} incorrect password")
 			}
 			p.EndResponse(id)
 			continue
 		}
 		if !authenticated && req.typ != noIdle && cmdName != "close" {
 			p.StartResponse(id)
-			p.PrintfLine("ACK [4@0] {%s} you don't have permission for \"%s\"", cmdName, cmdName)
+			printf(p, "ACK [4@0] {%s} you don't have permission for \"%s\"", cmdName, cmdName)
 			p.EndResponse(id)
 			continue
 		}
@@ -1251,7 +1258,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 				}
 			}
 			if ok && !closed {
-				p.PrintfLine("OK")
+				printf(p, "OK")
 			}
 		case simple:
 			_, closed = s.writeResponse(p, req.args, "OK")
