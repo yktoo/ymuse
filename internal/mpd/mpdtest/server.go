@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/textproto"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 type attrs map[string]string
 
 const (
+	accErrorArg     = 2
 	accErrorNoExist = 50
 )
 
@@ -90,8 +92,13 @@ func (p *playlist) Len() int {
 }
 
 func (p *playlist) Add(song int) int {
+	return p.Insert(len(p.songs), song)
+}
+
+// Insert inserts song at position pos, which must be within 0..Len(), and returns its ID
+func (p *playlist) Insert(pos, song int) int {
 	entry := playlistEntry{song: song, id: p.maxid}
-	p.songs = append(p.songs, entry)
+	p.songs = slices.Insert(p.songs, pos, entry)
 	p.maxid++
 	return entry.id
 }
@@ -109,7 +116,7 @@ func (p *playlist) Clear() {
 }
 
 func (p *playlist) Append(q *playlist) {
-	// TODO: do at most one allocation
+	p.songs = slices.Grow(p.songs, q.Len())
 	for i := 0; i < q.Len(); i++ {
 		p.Add(q.At(i))
 	}
@@ -305,7 +312,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 				ack("integer or range expected")
 				return
 			}
-			end, err := strconv.Atoi(rng[1])
+			end, err = strconv.Atoi(rng[1])
 			if err != nil {
 				ack("integer or range expected")
 				return
@@ -316,6 +323,10 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			}
 		}
 
+		if start < 0 || start > end || end > s.currentPlaylist.Len() {
+			ackWithCode(accErrorArg, "Bad song index")
+			return
+		}
 		for i := start; i < end; i++ {
 			p.PrintfLine("file: %s", s.database[s.currentPlaylist.At(i)]["file"])
 		}
@@ -439,10 +450,18 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		}
 		i, ok := s.index[args[1]]
 		if !ok {
-			ack("URI not found")
+			ackWithCode(accErrorNoExist, "No such song")
 			return
 		}
-		id := s.currentPlaylist.Add(i)
+		pos := s.currentPlaylist.Len()
+		if len(args) == 3 {
+			var err error
+			if pos, err = strconv.Atoi(args[2]); err != nil || pos < 0 || pos > s.currentPlaylist.Len() {
+				ackWithCode(accErrorArg, "Bad song index")
+				return
+			}
+		}
+		id := s.currentPlaylist.Insert(pos, i)
 		p.PrintfLine("Id: %d", id)
 	case "prio":
 		if len(args) != 3 {
@@ -467,6 +486,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			// Note: we don't check end as it does not matter for our test case
 			if i < 0 {
 				ack("invalid song position")
+				return
 			}
 		case 2:
 			// Updating a range of the playlist from specified start/end positions.
@@ -486,6 +506,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			}
 		default:
 			ack("invalid range")
+			return
 		}
 	case "prioid":
 		if len(args) != 3 {
@@ -623,6 +644,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			writeBinaryChunk(p, s.artwork, offset, 3)
 		default:
 			ack("no artwork found")
+			return
 		}
 
 	case "readpicture":
@@ -653,6 +675,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			// MPD responds with a bare OK if there's no picture
 		default:
 			ack("no artwork found")
+			return
 		}
 
 	case "outputs":

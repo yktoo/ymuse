@@ -6,6 +6,7 @@ package mpd
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"testing"
@@ -552,11 +553,73 @@ func TestPriorityID(t *testing.T) {
 	}
 }
 
-// TODO test adding at position
-// TODO test “addid” failures
-//   - invalid position
-//   - unexpected result (not an ID)
-//   - invalid song
+func TestAddIDAtPosition(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+
+	for _, uri := range []string{"song0001.ogg", "song0002.ogg"} {
+		if _, err := cli.AddID(uri, -1); err != nil {
+			t.Fatalf("Client.AddID(%q, -1) failed: %s", uri, err)
+		}
+	}
+	// Insert in the middle and at the beginning
+	if _, err := cli.AddID("song0003.ogg", 1); err != nil {
+		t.Fatalf("Client.AddID(1) failed: %s", err)
+	}
+	if _, err := cli.AddID("song0004.ogg", 0); err != nil {
+		t.Fatalf("Client.AddID(0) failed: %s", err)
+	}
+	// Position equal to the queue length appends
+	if _, err := cli.AddID("song0005.ogg", 4); err != nil {
+		t.Fatalf("Client.AddID(4) failed: %s", err)
+	}
+
+	attrs, err := cli.PlaylistInfo(-1, -1)
+	if err != nil {
+		t.Fatalf("Client.PlaylistInfo failed: %s", err)
+	}
+	var got []string
+	for _, a := range attrs {
+		got = append(got, a["file"])
+	}
+	want := []string{"song0004.ogg", "song0001.ogg", "song0003.ogg", "song0002.ogg", "song0005.ogg"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("queue = %v, want %v", got, want)
+	}
+}
+
+func TestAddIDFailures(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+
+	for _, tc := range []struct {
+		name     string
+		uri      string
+		pos      int
+		wantCode ErrorCode
+	}{
+		{"invalid song", "no-such-song.ogg", -1, ErrorNoExist},
+		{"position beyond the end", "song0001.ogg", 1, ErrorArg},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, err := cli.AddID(tc.uri, tc.pos)
+			var mpdErr Error
+			if !errors.As(err, &mpdErr) || mpdErr.Code != tc.wantCode {
+				t.Errorf("Client.AddID(%q, %d) = %d, %v, want error code %d", tc.uri, tc.pos, id, err, tc.wantCode)
+			}
+		})
+	}
+
+	// MPD errors don't affect the connection, and nothing has been added
+	attrs, err := cli.PlaylistInfo(-1, -1)
+	if err != nil {
+		t.Fatalf("Client.PlaylistInfo failed: %s", err)
+	}
+	if len(attrs) != 0 {
+		t.Errorf("queue has %d songs after failed AddID calls, want none", len(attrs))
+	}
+}
+
 func TestAddIDAndDeleteID(t *testing.T) {
 	cli := localDial(t)
 	defer teardown(cli, t)
@@ -664,5 +727,9 @@ func TestReadPicture(t *testing.T) {
 				t.Errorf("ReadPicture() got = %v, want %v", got, tt.want)
 			}
 		})
+	}
+	// Failed requests must leave the connection in sync
+	if _, err := cli.Status(); err != nil {
+		t.Errorf("Status() after ReadPicture() calls failed: %v", err)
 	}
 }

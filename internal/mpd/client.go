@@ -20,11 +20,7 @@ import (
 // NB: this function shouldn't be used on the PROTOCOL LEVEL because it considers single quotes special chars and
 // escapes them.
 func quote(s string) string {
-	// TODO: We are using strings.Builder even tough it's not ideal.
-	// When unsafe.{String,Slice}{,Data} is available, we should use buffer+unsafe.
-	//  q := make([]byte, 2+2*len(s))
-	//  return unsafe.String(unsafe.SliceData(q), len(q))
-	// [issue53003]: https://github.com/golang/go/issues/53003
+	// strings.Builder makes a single allocation here, as its String() doesn't copy the buffer
 	var q strings.Builder
 	q.Grow(2 + 2*len(s))
 	q.WriteByte('"')
@@ -633,9 +629,8 @@ func (c *Client) Add(uri string) error {
 	return c.Command("add %s", uri).OK()
 }
 
-// AddID adds the file/directory uri to playlist and returns the identity
-// id of the song added. If pos is positive, the song is added to position
-// pos.
+// AddID adds the file/directory uri to playlist and returns the identity id of the song added. If pos is zero or
+// positive, the song is inserted at position pos, otherwise it's appended.
 func (c *Client) AddID(uri string, pos int) (int, error) {
 	var cmd *Command
 	if pos >= 0 {
