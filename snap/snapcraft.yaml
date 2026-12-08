@@ -27,6 +27,8 @@ parts:
 
   ymuse:
     plugin: go
+    build-snaps:
+      - go/1.27/stable
     source: .
     build-packages:
       - git

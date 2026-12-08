@@ -1,6 +1,6 @@
 module github.com/yktoo/ymuse
 
-go 1.26
+go 1.27
 
 require (
 	github.com/fhs/gompd/v2 v2.3.0

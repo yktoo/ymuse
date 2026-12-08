@@ -7,4 +7,5 @@
 # Generated content
 /resources/i18n/generated/
 /dist/
+/tmp/
 *.snap

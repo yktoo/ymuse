@@ -1,3 +1,5 @@
+version: 2
+
 project_name: ymuse
 
 before:
@@ -17,7 +19,7 @@ builds:
 
 archives:
     - id: ymuse-binary
-      builds:
+      ids:
           - ymuse
       wrap_in_directory: 'true'
       files:
@@ -30,7 +32,7 @@ checksum:
     name_template: 'checksums.txt'
 
 snapshot:
-    name_template: "{{ .Tag }}-next"
+    version_template: "{{ .Tag }}-next"
 
 changelog:
     sort: asc
