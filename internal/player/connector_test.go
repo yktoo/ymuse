@@ -20,6 +20,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -281,4 +282,46 @@ func TestConnector_MPDKilled(t *testing.T) {
 	waitFor(t, 5*time.Second, "watcher", func() bool { return f.idleCount() > 0 })
 	f.notify("mixer")
 	waitFor(t, 3*time.Second, "subsystem change", func() bool { return len(rec.take()) > 0 })
+}
+
+func TestConnector_FailedConnectWithoutReconnect(t *testing.T) {
+	f := newFakeMPD(t, false)
+	f.kill()
+	var statusChanges atomic.Int32
+	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c.Start("tcp", f.addr(), "", false)
+	defer c.Stop()
+
+	waitFor(t, 3*time.Second, "connection error", func() bool { return c.Status()["error"] != "" })
+	// Allow for the status change notification after setting the status
+	waitFor(t, time.Second, "status change", func() bool { return statusChanges.Load() >= 2 })
+	if connected, connecting := c.ConnectStatus(); connected || connecting {
+		t.Errorf("ConnectStatus() after failed connect = %v, %v, want false, false", connected, connecting)
+	}
+}
+
+func TestConnector_RestartAfterConnectionLost(t *testing.T) {
+	f := newFakeMPD(t, false)
+	var heartbeats atomic.Int32
+	c := NewConnector(func() {}, func() { heartbeats.Add(1) }, func(string) {})
+	c.Start("tcp", f.addr(), "", false)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+
+	// Lose the connection: the connector is now neither connected nor connecting, but still running
+	f.kill()
+	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
+
+	// Restart it, as MainWindow.connect() does: the previous goroutines must be gone
+	c.Stop()
+	f.restart(t)
+	c.Start("tcp", f.addr(), "", false)
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+
+	// There's one heartbeat a second, unless there are leftover connect goroutines
+	heartbeats.Store(0)
+	time.Sleep(2500 * time.Millisecond)
+	if n := heartbeats.Load(); n > 3 {
+		t.Errorf("got %d heartbeats in 2.5s, want at most 3", n)
+	}
 }
