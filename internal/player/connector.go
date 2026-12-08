@@ -370,6 +370,31 @@ func (c *Connector) doConnect(ctx context.Context, connect, heartbeat bool) {
 	}
 }
 
+// mpdWatcherRetryDelay is the delay before re-attempting to watch MPD after a failure
+const mpdWatcherRetryDelay = 3 * time.Second
+
+// closeWatcher closes the given MPD watcher. While closing, it drains the watcher's channels, otherwise its goroutine
+// may get stuck sending an event or error, and Close() would never return
+func closeWatcher(w *mpd.Watcher) {
+	go func() {
+		// Both channels get closed once the watcher's goroutine is finished
+		chEvent, chError := w.Event, w.Error
+		for chEvent != nil || chError != nil {
+			select {
+			case _, ok := <-chEvent:
+				if !ok {
+					chEvent = nil
+				}
+			case _, ok := <-chError:
+				if !ok {
+					chError = nil
+				}
+			}
+		}
+	}()
+	errCheck(w.Close(), "mpdWatcher.Close() failed")
+}
+
 // watch starts watching MPD subsystem changes, until ctx is cancelled
 func (c *Connector) watch(ctx context.Context) {
 	log.Debug("watch()")
@@ -386,9 +411,18 @@ func (c *Connector) watch(ctx context.Context) {
 		}
 		if mpdWatcher != nil {
 			log.Debug("Stop watcher")
-			errCheck(mpdWatcher.Close(), "mpdWatcher.Close() failed")
+			closeWatcher(mpdWatcher)
 			mpdWatcher = nil
 		}
+		// Stop receiving from the watcher's channels: once closed, they'd be always ready, making the loop spin
+		eventChannel, errorChannel = nil, nil
+	}
+
+	// scheduleRewatch schedules a new attempt to watch MPD
+	scheduleRewatch := func() {
+		rewatchTimer = time.AfterFunc(mpdWatcherRetryDelay, func() {
+			sendAsync(ctx, c.chWatcherStart, true)
+		})
 	}
 
 	for {
@@ -400,18 +434,18 @@ func (c *Connector) watch(ctx context.Context) {
 			// Remove the timer
 			rewatchTimer = nil
 
-			// If no watcher yet
-			if mpdWatcher == nil {
+			// If no watcher yet and there's a connection (a delayed start request may arrive after suspend)
+			if connected, _ := c.ConnectStatus(); connected && mpdWatcher == nil {
 				network, address, password := c.mpdNetwork, c.mpdAddress, c.mpdPassword
 				watcher, err := withTimeout(
 					ctx,
 					func() (*mpd.Watcher, error) { return mpd.NewWatcher(network, address, password) },
-					func(w *mpd.Watcher) { errCheck(w.Close(), "mpdWatcher.Close() failed") })
+					closeWatcher)
 
 				// Quit if the connector has been stopped meanwhile
 				if ctx.Err() != nil {
 					if watcher != nil {
-						errCheck(watcher.Close(), "mpdWatcher.Close() failed")
+						closeWatcher(watcher)
 					}
 					return
 				}
@@ -420,9 +454,7 @@ func (c *Connector) watch(ctx context.Context) {
 				if err != nil {
 					log.Warning("Failed to watch MPD", err)
 					// Schedule a reconnection
-					rewatchTimer = time.AfterFunc(3*time.Second, func() {
-						sendAsync(ctx, c.chWatcherStart, true)
-					})
+					scheduleRewatch()
 
 				} else {
 					// Connection succeeded
@@ -452,9 +484,12 @@ func (c *Connector) watch(ctx context.Context) {
 			// Notify the callback
 			c.onSubsystemChange(subsystem)
 
-		// Watcher's error
+		// Watcher's error. The watcher would keep retrying idle immediately, which spins when the connection is lost,
+		// so close it and retry later. If the connection is lost for good, the heartbeat will suspend the watcher
 		case err := <-errorChannel:
-			log.Debug("Watcher error", err)
+			log.Warning("MPD watcher failed, restarting it:", err)
+			stopWatcher()
+			scheduleRewatch()
 
 		// Request to suspend
 		case <-c.chWatcherSuspend:
