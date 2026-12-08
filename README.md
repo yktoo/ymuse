@@ -6,7 +6,7 @@
 
 # ![Ymuse icon](resources/icons/hicolor/32x32/apps/com.yktoo.ymuse.png) Ymuse
 
-**Ymuse** is an easy, functional, and snappy GTK front-end (client) for [Music Player Daemon](https://www.musicpd.org/) written in Go. It supports both light and dark desktop theme.
+**Ymuse** is an easy, functional, and snappy GTK front-end (client) for [Music Player Daemon](https://www.musicpd.org/) written in Go. It supports both light and dark desktop themes.
 
 [![Ymuse screenshot](https://res.cloudinary.com/yktoo/image/upload/blog/e6ecokfftenpwlwswon1.png)](https://res.cloudinary.com/yktoo/image/upload/blog/e6ecokfftenpwlwswon1.png)
 
@@ -22,8 +22,8 @@ Watch Ymuse feature tour video:
 ## Installing
 
 * If your distribution supports [snap packages](https://snapcraft.io/ymuse): `sudo snap install ymuse`
-* Ubuntu (as of 23.04) or Debian Testing: `sudo apt install ymuse`
-* A flatpak is available in the [Flathub repository](https://flathub.org/apps/details/com.yktoo.ymuse).
+* Ubuntu (as of 23.04) or Debian (as of 12 Bookworm): `sudo apt install ymuse`
+* A flatpak is available in the [Flathub repository](https://flathub.org/apps/com.yktoo.ymuse).
 * Otherwise, you can use a binary package from the [Releases](https://github.com/yktoo/ymuse/releases) section.
 
 ## Building from source
@@ -35,29 +35,27 @@ Watch Ymuse feature tour video:
 
 ### Getting started
 
-1. [Install Go](https://golang.org/doc/install)
-2. Make sure you have the following build dependencies installed:
+1. [Install Go](https://go.dev/doc/install)
+2. Make sure you have the following build dependencies installed (Debian/Ubuntu package names):
    * `build-essential`
-   * `libc6`
    * `libgtk-3-dev`
-   * `libgdk-pixbuf2.0-dev`
+   * `libgdk-pixbuf-2.0-dev`
    * `libglib2.0-dev`
    * `gettext`
 3. Clone the source and compile:
-```bash
-git clone https://github.com/yktoo/ymuse.git
-cd ymuse
-go generate
-go build
-```
+   ```bash
+   git clone https://github.com/yktoo/ymuse.git
+   cd ymuse
+   go generate
+   go build
+   ```
+   This will create the application executable `ymuse` in the project root directory, which you can run straight away.
 4. Copy over the icons and localisations:
-```bash
-sudo cp -r resources/icons/* /usr/share/icons/
-sudo cp -r resources/i18n/generated/* /usr/share/locale/
-sudo update-icon-caches /usr/share/icons/hicolor/*
-```
-
-This will create the application executable `ymuse` in the project root directory, which you can run straight away.
+   ```bash
+   sudo cp -r resources/icons/* /usr/share/icons/
+   sudo cp -r resources/i18n/generated/* /usr/share/locale/
+   sudo update-icon-caches /usr/share/icons/hicolor/*
+   ```
 
 ## Packaging
 
@@ -71,21 +69,28 @@ goreleaser release --clean --skip=publish [--snapshot]
 
 ### Flatpak
 
-1. Install `flatpak` and `flatpack-builder`
-2. `flatpak remote-add flathub https://flathub.org/repo/flathub.flatpakrepo`
-3. `flatpak-builder dist /path/to/com.yktoo.ymuse.yml --force-clean --install-deps-from=flathub --repo=/path/to/repository`
-4. Optional: make a `.flatpak` bundle:
+The Flatpak manifest, `com.yktoo.ymuse.yml`, lives in the [Flathub repository](https://github.com/flathub/com.yktoo.ymuse).
+
+1. Install `flatpak` and `flatpak-builder`
+2. `flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`
+3. `git clone https://github.com/flathub/com.yktoo.ymuse.git`
+4. `flatpak-builder dist com.yktoo.ymuse/com.yktoo.ymuse.yml --force-clean --install-deps-from=flathub --repo=/path/to/repository`
+5. Optional: make a `.flatpak` bundle:
    `flatpak build-bundle /path/to/repository ymuse.flatpak com.yktoo.ymuse`
 
 ### Snap
 
-Install and run `snapcraft` (version 9.2 or later; it builds in an LXD container, which it will offer to set up):
+Install `snapcraft` (version 9.2 or later) and LXD, which it builds the snap in, then run it:
 
 ```bash
-snap install snapcraft --classic
+sudo snap install snapcraft --classic
+sudo snap install lxd
+sudo lxd init --auto
 snapcraft clean # Optional, when rebuilding the snap
-snapcraft
+snapcraft pack
 ```
+
+Your user needs to be a member of the `lxd` group to use LXD without `sudo`.
 
 If Docker is installed on the same machine, its firewall rules block network access from LXD containers, and the build fails with *"A network related operation failed in a context of no network access"*. Allow LXD bridge traffic (this doesn't persist across reboots):
 
@@ -110,6 +115,7 @@ See [COPYING](COPYING).
 * Icon artwork: [Jeppe Zapp](https://github.com/mrzapp)
 * [gotk3](https://github.com/gotk3/gotk3)
 * [gompd](https://github.com/fhs/gompd) by Fazlul Shahriar
+* [godbus](https://github.com/godbus/dbus)
 * [go-logging](https://github.com/op/go-logging) by Örjan Fors
 * [goreleaser](https://goreleaser.com/) by Carlos Alexandro Becker et al.
 

@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Ymuse is a GTK3 desktop client for Music Player Daemon (MPD), written in Go using `gotk3` (GTK bindings, cgo), `gompd` (MPD protocol), `godbus` (XDG settings portal) and `op/go-logging`.
 
-Build dependencies (Debian/Ubuntu): `libgtk-3-dev libgdk-pixbuf2.0-dev libglib2.0-dev gettext`. Builds are slow the first time because gotk3 is cgo-heavy.
+Build dependencies (Debian/Ubuntu): `libgtk-3-dev libgdk-pixbuf-2.0-dev libglib2.0-dev gettext`. Builds are slow the first time because gotk3 is cgo-heavy.
 
 ## Commands
 

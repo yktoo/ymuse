@@ -77,6 +77,9 @@ jobs:
         # This must run AFTER goreleaser has built the app
         id: snap
         uses: snapcore/action-build@v1
+        with:
+          # The action runs snapcraft followed by these args; a bare snapcraft is deprecated
+          snapcraft-args: pack
 
       - name: Archive artifacts
         uses: actions/upload-artifact@v7
