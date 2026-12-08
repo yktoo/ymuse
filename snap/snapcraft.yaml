@@ -1,20 +1,23 @@
 name: ymuse
-base: core20
+base: core26
 adopt-info: metadata
 icon: resources/icons/hicolor/scalable/apps/com.yktoo.ymuse.svg
 confinement: strict
 
-architectures:
-  - build-on: amd64
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
 
 apps:
   ymuse:
     desktop: com.yktoo.ymuse.desktop
     command: ymuse
     extensions:
-      - gnome-3-38
+      - gnome
     plugs:
       - network
+      - gsettings # No longer added by the gnome extension on core26; GTK reads desktop settings via GSettings
     slots:
       - dbus-daemon
 
@@ -24,6 +27,16 @@ parts:
     source: resources/metainfo
     parse-info:
       - com.yktoo.ymuse.metainfo.xml
+    build-packages:
+      - git
+
+    override-pull: |
+      craftctl default
+
+      # Use version from git. Only the part named in adopt-info may set it; this part's source has no git repo though
+      version="$(git -c safe.directory="$CRAFT_PROJECT_DIR" -C "$CRAFT_PROJECT_DIR" describe --always --tags)"
+      craftctl set version="$version"
+      craftctl set grade="$(echo "$version" | grep -q '-' && echo devel || echo stable)"
 
   ymuse:
     plugin: go
@@ -36,21 +49,13 @@ parts:
       - gettext
       - libgtk-3-dev # gotk3 dependency
 
-    override-pull: |
-      snapcraftctl pull
-
-      # Use version from git
-      version="$(git describe --always --tags)"
-      snapcraftctl set-version "$version"
-      snapcraftctl set-grade "$(echo $version | grep -q '-' && echo devel || echo stable)"
-
     override-build: |
       set -eu
       go generate
       go build \
         -tags "glib_2_64" \
         -ldflags "-s -w -X main.version=$(git describe --always --tags) -X main.commit=$(git rev-parse HEAD) -X main.date=$(date --iso-8601=seconds)" \
-        -o "${SNAPCRAFT_PART_INSTALL}"
+        -o "${CRAFT_PART_INSTALL}"
 
   resources:
     plugin: dump
@@ -64,7 +69,7 @@ parts:
       - com.yktoo.ymuse.desktop
 
     override-pull: |
-      snapcraftctl pull
+      craftctl default
 
       # Fix icon path in the .desktop
       sed -i -E 's!^Icon=.*!Icon=/usr/share/icons/hicolor/scalable/apps/com.yktoo.ymuse.svg!' com.yktoo.ymuse.desktop

@@ -79,12 +79,26 @@ goreleaser release --clean --skip=publish [--snapshot]
 
 ### Snap
 
-Install and run `snapcraft` (it will also ask to install Multipass, which you'll have to confirm):
+Install and run `snapcraft` (version 9.2 or later; it builds in an LXD container, which it will offer to set up):
 
 ```bash
-snap install snapcraft
+snap install snapcraft --classic
 snapcraft clean # Optional, when rebuilding the snap
 snapcraft
+```
+
+If Docker is installed on the same machine, its firewall rules block network access from LXD containers, and the build fails with *"A network related operation failed in a context of no network access"*. Allow LXD bridge traffic (this doesn't persist across reboots):
+
+```bash
+sudo iptables -I DOCKER-USER -i lxdbr0 -j ACCEPT
+sudo iptables -I DOCKER-USER -o lxdbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+```
+
+The failed attempt leaves a half-initialised base instance behind (the next build then complains about *"Incompatible base detected"*), so delete it before retrying:
+
+```bash
+lxc --project snapcraft list
+lxc --project snapcraft delete --force <base-instance-snapcraft-buildd-...>
 ```
 
 ## License
