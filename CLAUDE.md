@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Ymuse is a GTK3 desktop client for Music Player Daemon (MPD), written in Go using `gotk3` (GTK bindings, cgo), `gompd` (MPD protocol), `godbus` (XDG settings portal) and `op/go-logging`.
+Ymuse is a GTK3 desktop client for Music Player Daemon (MPD), written in Go using `gotk3` (GTK bindings, cgo), `internal/mpd` (MPD protocol client, forked from `gompd`), `godbus` (XDG settings portal) and `op/go-logging`.
 
 Build dependencies (Debian/Ubuntu): `libgtk-3-dev libgdk-pixbuf-2.0-dev libglib2.0-dev gettext`. Builds are slow the first time because gotk3 is cgo-heavy.
 
@@ -35,11 +35,13 @@ CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v
 
 - `ymuse.go` — entry point: initialises gettext (`glib.InitI18n`), logging level from flags, creates the `gtk.Application` and on `activate` builds `player.MainWindow`. `version`/`commit`/`date` are injected by goreleaser ldflags.
 - `internal/config` — singleton `config.GetConfig()` (lazy-loaded JSON at `$XDG_CONFIG_HOME/ymuse/config.json`, defaults in `newConfig()`); `model.go` defines the MPD track attribute table (`MpdTrackAttributes`, `MTAttr*` IDs) driving queue columns, sorting and search, plus the queue list-store column indices.
+- `internal/mpd` — MPD protocol client, forked from `github.com/fhs/gompd/v2` v2.3.0 (MIT, keep its `LICENSE`/headers) and maintained here. Connect via `mpd.Dialer{Password, Timeout}.Dial(ctx, …)` / `.Watch(ctx, …)`: `ctx` bounds the handshake; `Timeout` is a per-read/write inactivity timeout (watcher reads are exempt, as `idle` blocks). Any I/O or protocol error makes a `Client` permanently unusable (`Client.Err()`); MPD `ACK` errors don't. `Watcher.Close()` never blocks on MPD.
+  - `internal/mpd/mpdtest` — the single fake MPD server for all tests (`mpdtest.New(t, opts...)` on a random port): emulates library/queue/playlists/idle, with `Silent()`, `Password()`, `WriteDelay()` options and `Stall`/`Unstall`/`Kill`/`Restart`/`Notify`/`IdleCount` for failure scenarios. Don't write ad-hoc fake servers; extend this one.
 - `internal/util` — pure helpers (`util.go`, unit-tested) and GTK widget/dialog helpers (`ui-util.go`).
 - `internal/player` — all the UI and MPD logic:
   - **UI definitions live in Glade files** under `internal/player/glade/`, embedded via `//go:embed` in `resources.go`. A window/dialog struct declares exported fields whose **names must match Glade object IDs**; `Builder.BindWidgets` (reflection, `builder.go`) fills them by name and type. Signal handlers are wired by name with `builder.ConnectSignals(map[string]interface{}{...})` (see `NewMainWindow`). Adding a widget = add it in Glade with an ID + add a same-named exported pointer field.
   - `main-window.go` — the big `MainWindow` (queue, library, streams, player bar, actions/shortcuts, theme handling). Other dialogs: `prefs.go`, `outputs.go`, plus MPD info and shortcuts windows.
-  - `connector.go` — `Connector` owns the `mpd.Client` and runs background goroutines: a connect/heartbeat loop and an MPD `idle` watcher. It reports via callbacks (`onStatusChange`, `onHeartbeat`, `onSubsystemChange(subsystem)`). Use `connector.IfConnected(func(client))` for MPD calls; it holds the client mutex.
+  - `connector.go` — `Connector` owns the `mpd.Client` and runs background goroutines: a connect/heartbeat loop and an MPD `idle` watcher. It reports via callbacks (`onStatusChange`, `onHeartbeat`, `onSubsystemChange(subsystem)`). Use `connector.IfConnected(func(client))` for MPD calls; it holds the client mutex. MPD calls are bounded by `mpdCommandTimeout`, dialing by `mpdConnectTimeout`.
   - `libpath.go` — library browsing model: `LibraryPath` is a stack of `LibraryPathElement`s (filesystem, genres/artists/albums, playlists, search, …). Elements marshal to strings so the current path is persisted in config (`LibraryPath`) and converted to MPD filters via `AsFilter()`.
 
 ### Threading rule

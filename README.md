@@ -114,7 +114,7 @@ See [COPYING](COPYING).
 
 * Icon artwork: [Jeppe Zapp](https://github.com/mrzapp)
 * [gotk3](https://github.com/gotk3/gotk3)
-* [gompd](https://github.com/fhs/gompd) by Fazlul Shahriar
+* [gompd](https://github.com/fhs/gompd) by Fazlul Shahriar et al., forked into `internal/mpd` (MIT license)
 * [godbus](https://github.com/godbus/dbus)
 * [go-logging](https://github.com/op/go-logging) by Örjan Fors
 * [goreleaser](https://goreleaser.com/) by Carlos Alexandro Becker et al.

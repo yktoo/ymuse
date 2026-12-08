@@ -17,11 +17,12 @@ package player
 
 import (
 	"fmt"
-	"github.com/fhs/gompd/v2/mpd"
+	"strconv"
+
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
+	"github.com/yktoo/ymuse/internal/mpd"
 	"github.com/yktoo/ymuse/internal/util"
-	"strconv"
 )
 
 // OutputsDialog represents the output selection dialog

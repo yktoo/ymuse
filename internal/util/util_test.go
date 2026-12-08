@@ -17,10 +17,11 @@ package util
 
 import (
 	"fmt"
-	"github.com/fhs/gompd/v2/mpd"
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/yktoo/ymuse/internal/mpd"
 )
 
 func TestAtoiDef(t *testing.T) {

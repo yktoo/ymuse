@@ -1,0 +1,1242 @@
+// Copyright 2013 The GoMPD Authors. All rights reserved.
+// Use of this source code is governed by the MIT
+// license that can be found in the LICENSE file
+
+// Package mpdtest implements a fake MPD server for tests.
+package mpdtest
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/textproto"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// attrs is a set of attributes returned by MPD.
+type attrs map[string]string
+
+const (
+	accErrorNoExist = 50
+)
+
+func unquote(line string, start int) (string, int) {
+	i := start
+	if line[i] != '"' {
+		for i < len(line) && (line[i] != ' ' && line[i] != '\t') {
+			i++
+		}
+		return line[start:i], i
+	}
+
+	i++ // beginning "
+	s := make([]byte, len(line[i:]))
+	n := 0
+	for i < len(line) {
+		if line[i] == '"' { // ending "
+			i++
+			break
+		}
+		if line[i] == '\\' && i+1 < len(line) {
+			i++
+		}
+		s[n] = line[i]
+		i++
+		n++
+	}
+	return string(s[:n]), i
+}
+
+func parseArgs(line string) (args []string) {
+	var s string
+	i := 0
+	for i < len(line) {
+		if line[i] == ' ' || line[i] == '\t' {
+			i++
+			continue
+		}
+		s, i = unquote(line, i)
+		args = append(args, s)
+	}
+	return
+}
+
+type playlistEntry struct {
+	song int
+	id   int
+}
+
+type playlist struct {
+	songs []playlistEntry
+	maxid int
+}
+
+func newPlaylist() *playlist {
+	return &playlist{songs: make([]playlistEntry, 0), maxid: 0}
+}
+
+func (p *playlist) At(i int) int {
+	return p.songs[i].song
+}
+
+func (p *playlist) Len() int {
+	return len(p.songs)
+}
+
+func (p *playlist) Add(song int) int {
+	entry := playlistEntry{song: song, id: p.maxid}
+	p.songs = append(p.songs, entry)
+	p.maxid++
+	return entry.id
+}
+
+func (p *playlist) Delete(i int) {
+	if i < 0 || i >= len(p.songs) {
+		return
+	}
+	copy(p.songs[i:], p.songs[i+1:])
+	p.songs = p.songs[:len(p.songs)-1]
+}
+
+func (p *playlist) Clear() {
+	p.songs = p.songs[:0]
+}
+
+func (p *playlist) Append(q *playlist) {
+	// TODO: do at most one allocation
+	for i := 0; i < q.Len(); i++ {
+		p.Add(q.At(i))
+	}
+}
+
+type sticker struct {
+	Name, Value string
+}
+
+func newSticker(name, value string) *sticker {
+	return &sticker{
+		Name:  name,
+		Value: value,
+	}
+}
+
+func (s *sticker) String() string {
+	return s.Name + "=" + s.Value
+}
+
+type stickers map[string]*sticker
+
+func newStickers() stickers {
+	return make(stickers)
+}
+
+func (ss stickers) Set(name, value string) {
+	if _, ok := ss[name]; !ok {
+		ss[name] = newSticker(name, value)
+		return
+	}
+	ss[name].Value = value
+}
+
+func (ss stickers) Get(name string) *sticker {
+	return ss[name]
+}
+
+func (ss stickers) Delete(name string) {
+	delete(ss, name)
+}
+
+func (ss stickers) Sorted() []*sticker {
+	var v []*sticker
+	for _, s := range ss {
+		v = append(v, s)
+	}
+	sort.Slice(v, func(i, j int) bool {
+		return v[i].Name < v[j].Name
+	})
+	return v
+}
+
+type server struct {
+	mu              sync.Mutex // Serialises command handling across connections
+	state           string
+	database        []attrs        // database of songs
+	index           map[string]int // maps URI to database index
+	playlists       map[string]*playlist
+	currentPlaylist *playlist
+	songStickers    map[string]stickers
+	pos             int // in currentPlaylist
+	artwork         []byte
+	idleEventc      chan string
+	idleStartc      chan *idleRequest
+	idleEndc        chan uint
+	idlers          atomic.Int32  // Number of connections waiting in idle
+	quit            chan struct{} // Closed once the server is shut down
+}
+
+func newServer() *server {
+	s := &server{
+		state:           "stop",
+		database:        make([]attrs, 100),
+		index:           make(map[string]int, 100),
+		songStickers:    make(map[string]stickers, 100),
+		playlists:       make(map[string]*playlist),
+		currentPlaylist: newPlaylist(),
+		pos:             0,
+		artwork:         []byte{0x01, 0x02, 0x03, 0x04, 0x05},
+		idleEventc:      make(chan string),
+		idleStartc:      make(chan *idleRequest),
+		idleEndc:        make(chan uint),
+		quit:            make(chan struct{}),
+	}
+	for i := 0; i < len(s.database); i++ {
+		s.database[i] = make(attrs, 5)
+		filename := fmt.Sprintf("song%04d.ogg", i)
+		s.database[i]["file"] = filename
+		s.index[filename] = i
+		s.songStickers[filename] = newStickers()
+	}
+	return s
+}
+
+func writeBinaryChunk(p *textproto.Conn, data []byte, offset, length int) {
+	p.PrintfLine("size: %d", len(data))
+	if offset+length > len(data) {
+		length = len(data) - offset
+	}
+	p.PrintfLine("binary: %d", length)
+	// Can't use p.PrintfLine() for writing bytes since it'd terminate the data with \r\n instead of just \n
+	p.W.Write(data[offset : offset+length])
+	p.W.WriteByte('\n')
+}
+
+func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) (cmdOk, closed bool) {
+	if len(args) < 1 {
+		p.PrintfLine("No command given")
+		return
+	}
+	ack := func(format string, a ...interface{}) error {
+		return p.PrintfLine("ACK {"+args[0]+"} "+format, a...)
+	}
+	ackWithCode := func(code int, format string, a ...interface{}) error {
+		return p.PrintfLine(fmt.Sprintf("ACK [%d@0] {%s} %s", code, args[0], format), a...)
+	}
+	switch args[0] {
+	case "close":
+		closed = true
+		return
+	case "list":
+		if len(args) < 2 || args[1] == "" {
+			ack("too few arguments")
+			return
+		}
+		if args[1] == "file" {
+			for _, a := range s.database {
+				p.PrintfLine("file: %s", a["file"])
+			}
+		}
+	case "listallinfo":
+		if len(args) < 2 || args[1] == "" {
+			ack("too few arguments")
+			return
+		}
+		p.PrintfLine("OK")
+	case "lsinfo":
+		if len(args) < 2 || args[1] == "" {
+			ack("too few arguments")
+			return
+		}
+		for _, a := range s.database {
+			p.PrintfLine("file: %s", a["file"])
+			p.PrintfLine("Last-Modified: 2014-07-02T12:32:26Z")
+			p.PrintfLine("Artist: Newcleus")
+			p.PrintfLine("Title: Jam On It")
+			p.PrintfLine("Track: 02")
+		}
+		for _, a := range []string{
+			"music/Buck 65 - Dirtbike 1",
+			"music/Howlin' Wolf - Moanin' in the Moonlight",
+		} {
+			p.PrintfLine("directory: %s", a)
+		}
+		p.PrintfLine("playlist: BBC 6 Music.m3u")
+	case "readcomments":
+		if len(args) < 2 || args[1] == "" {
+			ack("too few arguments")
+			return
+		}
+
+		p.PrintfLine("TITLE: Jam On It")
+		p.PrintfLine("ARTIST: Newcleus")
+		p.PrintfLine("ALBUM: Jam on Revenge")
+	case "listplaylists":
+		for k := range s.playlists {
+			p.PrintfLine("playlist: %s", k)
+		}
+	case "playlistinfo":
+		var rng []string
+		var start int
+		end := s.currentPlaylist.Len()
+
+		if len(args) >= 2 {
+			rng = strings.Split(args[1], ":")
+		}
+
+		if len(rng) == 1 {
+			// Requesting a single song from the playlist at position i.
+			i, err := strconv.Atoi(rng[0])
+			if err != nil {
+				ack("invalid song position")
+				return
+			}
+			start = i
+			end = i + 1
+		} else if len(rng) == 2 {
+			// Requesting a range of the playlist from specified start/end positions.
+			var err error
+			start, err = strconv.Atoi(rng[0])
+			if err != nil {
+				ack("integer or range expected")
+				return
+			}
+			end, err := strconv.Atoi(rng[1])
+			if err != nil {
+				ack("integer or range expected")
+				return
+			}
+			if start < 0 || end < 0 {
+				ack("number is negative")
+				return
+			}
+		}
+
+		for i := start; i < end; i++ {
+			p.PrintfLine("file: %s", s.database[s.currentPlaylist.At(i)]["file"])
+		}
+	case "listplaylistinfo":
+		if len(args) < 2 {
+			ack("too few arguments")
+			return
+		}
+		pl, ok := s.playlists[args[1]]
+		if !ok {
+			ack("no such playlist")
+			return
+		}
+		for i := 0; i < pl.Len(); i++ {
+			p.PrintfLine("file: %s", s.database[pl.At(i)]["file"])
+		}
+	case "playlistadd":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		name, uri := args[1], args[2]
+		i, ok := s.index[uri]
+		if !ok {
+			ack("URI not found")
+			return
+		}
+		if s.playlists[name] == nil {
+			s.playlists[name] = newPlaylist()
+		}
+		s.playlists[name].Add(i)
+	case "playlistdelete":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		name := args[1]
+		pos, err := strconv.Atoi(args[2])
+		if err != nil {
+			ack("invalid position number")
+			return
+		}
+		pl, ok := s.playlists[name]
+		if !ok {
+			ack("playlist not found")
+			return
+		}
+		if pos < 0 || pos >= pl.Len() {
+			ack("invalid song position")
+			return
+		}
+		pl.Delete(pos)
+	case "playlistclear":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		pl, ok := s.playlists[args[1]]
+		if !ok {
+			ack("playlist not found")
+			return
+		}
+		pl.Clear()
+	case "rm":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		_, ok := s.playlists[args[1]]
+		if !ok {
+			ack("playlist not found")
+			return
+		}
+		delete(s.playlists, args[1])
+	case "rename":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		old, new := args[1], args[2]
+		_, ok := s.playlists[old]
+		if !ok {
+			ack("playlist %s does not exist", old)
+			return
+		}
+		_, ok = s.playlists[new]
+		if ok {
+			ack("playlist %s already exists", new)
+			return
+		}
+		s.playlists[new] = s.playlists[old]
+		delete(s.playlists, old)
+	case "load":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		pl, ok := s.playlists[args[1]]
+		if !ok {
+			ack("playlist %s does not exist", args[1])
+			return
+		}
+		s.currentPlaylist.Append(pl)
+	case "clear":
+		s.currentPlaylist.Clear()
+	case "add":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		i, ok := s.index[args[1]]
+		if !ok {
+			ack("URI not found")
+			return
+		}
+		s.currentPlaylist.Add(i)
+	case "addid":
+		if len(args) < 2 || len(args) > 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		i, ok := s.index[args[1]]
+		if !ok {
+			ack("URI not found")
+			return
+		}
+		id := s.currentPlaylist.Add(i)
+		p.PrintfLine("Id: %d", id)
+	case "prio":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		rng := strings.Split(args[2], ":")
+		prio, err := strconv.Atoi(args[1])
+		if err != nil || prio < 0 || prio > 255 {
+			ack("invalid priority")
+			return
+		}
+
+		switch len(rng) {
+		case 1:
+			// Updating a single song from the playlist at position i.
+			i, err := strconv.Atoi(rng[0])
+			if err != nil {
+				ack("invalid song position")
+				return
+			}
+			// Note: we don't check end as it does not matter for our test case
+			if i < 0 {
+				ack("invalid song position")
+			}
+		case 2:
+			// Updating a range of the playlist from specified start/end positions.
+			start, err := strconv.Atoi(rng[0])
+			if err != nil {
+				ack("integer or range expected")
+				return
+			}
+			end, err := strconv.Atoi(rng[1])
+			if err != nil {
+				ack("integer or range expected")
+				return
+			}
+			if start < 0 || end < 0 {
+				ack("number is negative")
+				return
+			}
+		default:
+			ack("invalid range")
+		}
+	case "prioid":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		prio, err := strconv.Atoi(args[1])
+		if err != nil || prio < 0 || prio > 255 {
+			ack("invalid priority")
+			return
+		}
+		id, err := strconv.Atoi(args[2])
+		if err != nil || id < 0 {
+			ack("invalid song ID")
+			return
+		}
+	case "delete":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		i, err := strconv.Atoi(args[1])
+		if err != nil {
+			ack("invalid song position")
+			return
+		}
+		s.emit("playlist")
+		if i < 0 || i >= s.currentPlaylist.Len() {
+			ack("invalid song position")
+			return
+		}
+		s.currentPlaylist.Delete(i)
+	case "deleteid":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil {
+			ack("invalid song ID")
+			return
+		}
+		s.emit("playlist")
+		deleted := false
+		for i, song := range s.currentPlaylist.songs {
+			if song.id == id {
+				deleted = true
+				s.currentPlaylist.Delete(i)
+				break
+			}
+		}
+		if !deleted {
+			ackWithCode(accErrorNoExist, "No such song")
+			return
+		}
+	case "save":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		name := args[1]
+		_, ok := s.playlists[name]
+		if ok {
+			ack("playlist %s already exists", name)
+			return
+		}
+		s.playlists[name] = newPlaylist()
+		s.playlists[name].Append(s.currentPlaylist)
+	case "play", "stop":
+		s.emit("player")
+		s.state = args[0]
+	case "next":
+		s.emit("player")
+		if s.pos < 0 || s.pos >= s.currentPlaylist.Len() {
+			s.pos = 0
+			break
+		}
+		s.pos = (s.pos + 1) % s.currentPlaylist.Len()
+	case "previous":
+		s.emit("player")
+		if s.pos < 0 || s.pos >= s.currentPlaylist.Len() {
+			s.pos = 0
+			break
+		}
+		if s.pos == 0 {
+			s.pos = s.currentPlaylist.Len() - 1
+			break
+		}
+		s.pos--
+	case "pause":
+		if s.state != "stop" {
+			s.state = args[0]
+		}
+	case "status":
+		state := s.state
+		p.PrintfLine("state: %s", state)
+	case "update", "rescan":
+		if len(args) < 2 || args[1] == "" {
+			ack("too few arguments")
+			return
+		}
+		p.PrintfLine("updating_db: 1")
+	case "ping":
+	case "currentsong":
+		if s.currentPlaylist.Len() == 0 {
+			break
+		}
+		if s.pos >= s.currentPlaylist.Len() {
+			s.pos = 0
+		}
+		p.PrintfLine("file: %s", s.database[s.currentPlaylist.At(s.pos)]["file"])
+	case "albumart":
+		if len(args) < 2 || len(args) > 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		artLen, offset := len(s.artwork), 0
+		var err error
+		if len(args) == 3 {
+			if offset, err = strconv.Atoi(args[2]); err != nil {
+				ack("invalid offset value: %v", err)
+				return
+			} else if offset >= artLen {
+				ack("offset beyond end of file")
+				return
+			}
+		}
+
+		switch args[1] {
+		case "/file/with/small-artwork":
+			// Give away the entire "file" at once
+			writeBinaryChunk(p, s.artwork, offset, len(s.artwork))
+		case "/file/with/huge-artwork":
+			// Give away the "file" 3 bytes at a time
+			writeBinaryChunk(p, s.artwork, offset, 3)
+		default:
+			ack("no artwork found")
+		}
+
+	case "readpicture":
+		if len(args) < 2 || len(args) > 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		artLen, offset := len(s.artwork), 0
+		var err error
+		if len(args) == 3 {
+			if offset, err = strconv.Atoi(args[2]); err != nil {
+				ack("invalid offset value: %v", err)
+				return
+			} else if offset >= artLen {
+				ack("offset beyond end of file")
+				return
+			}
+		}
+
+		switch args[1] {
+		case "/file/with/small-artwork":
+			// Give away the entire "file" at once
+			writeBinaryChunk(p, s.artwork, offset, len(s.artwork))
+		case "/file/with/huge-artwork":
+			// Give away the "file" 3 bytes at a time
+			writeBinaryChunk(p, s.artwork, offset, 3)
+		case "/file/without-picture":
+			// MPD responds with a bare OK if there's no picture
+		default:
+			ack("no artwork found")
+		}
+
+	case "outputs":
+		p.PrintfLine("outputid: 0")
+		p.PrintfLine("outputenabled: 1")
+		p.PrintfLine("outputname: downstairs")
+		p.PrintfLine("outputid: 1")
+		p.PrintfLine("outputenabled: 0")
+		p.PrintfLine("outputname: upstairs")
+	case "disableoutput", "enableoutput":
+	case "sticker":
+		if len(args) < 4 {
+			ack("too few arguments")
+			return
+		}
+		if args[2] != "song" {
+			ack("Invalid object type %q", args[2])
+			return
+		}
+		uri := args[3]
+
+		switch args[1] {
+		case "get":
+			if len(args) < 5 {
+				ack("bad request")
+				return
+			}
+			name := args[4]
+			v, ok := s.songStickers[uri]
+			if !ok {
+				ack("No such song %q", uri)
+				return
+			}
+			stk := v.Get(name)
+			if stk == nil {
+				ack("no such sticker %q", name)
+				return
+			}
+			p.PrintfLine("sticker: %s", stk)
+
+		case "set":
+			if len(args) < 6 {
+				ack("bad request")
+				return
+			}
+			v, ok := s.songStickers[uri]
+			if !ok {
+				ack("No such song %q", uri)
+				return
+			}
+			v.Set(args[4], args[5])
+
+		case "delete":
+			if len(args) < 5 {
+				ack("bad request")
+				return
+			}
+			name := args[4]
+			v, ok := s.songStickers[uri]
+			if !ok {
+				ack("No such song %q", uri)
+				return
+			}
+			if stk := v.Get(name); stk == nil {
+				ack("No such sticker %q", name)
+				return
+			}
+			v.Delete(name)
+
+		case "list":
+			v, ok := s.songStickers[uri]
+			if !ok {
+				ack("No such song %q", uri)
+				return
+			}
+			for _, stk := range v.Sorted() {
+				p.PrintfLine("sticker: %s", stk)
+			}
+
+		case "find":
+			if len(args) < 5 {
+				ack("bad request")
+				return
+			}
+			name := args[4]
+
+			for file, v := range s.songStickers {
+				if stk := v.Get(name); stk != nil {
+					p.PrintfLine("file: %s", file)
+					p.PrintfLine("sticker: %s", stk)
+				}
+			}
+		}
+	default:
+		p.PrintfLine("ACK [5@0] {} unknown command %q", args[0])
+		return
+	}
+	cmdOk = true
+	p.PrintfLine("%s", okLine)
+	return
+}
+
+type requestType int
+
+const (
+	simple requestType = iota
+	commandListOk
+	idle
+	noIdle
+)
+
+type request struct {
+	typ     requestType
+	args    []string
+	cmdList [][]string
+}
+
+func (s *server) readRequest(p *textproto.Conn) (*request, error) {
+	line, err := p.ReadLine()
+	if err != nil {
+		return nil, err
+	}
+	args := parseArgs(line)
+	if len(args) == 0 {
+		return &request{typ: simple, args: args}, nil
+	}
+	switch args[0] {
+	case "command_list_ok_begin":
+		var cmdList [][]string
+		for {
+			line, err := p.ReadLine()
+			if err != nil {
+				return nil, err
+			}
+			args = parseArgs(line)
+			if len(args) > 0 && args[0] == "command_list_end" {
+				break
+			}
+			cmdList = append(cmdList, args)
+		}
+		return &request{typ: commandListOk, cmdList: cmdList}, nil
+
+	case "idle":
+		return &request{typ: idle, args: args}, nil
+
+	case "noidle":
+		return &request{typ: noIdle, args: args}, nil
+	}
+	return &request{typ: simple, args: args}, nil
+}
+
+type idleRequest struct {
+	endTokenc  chan uint   // for token used to end event broadcast
+	eventc     chan string // for subsystem name
+	subsystems []string    // subsystems to listen for changes
+}
+
+// emit reports a change in the subsystem name to idling clients
+func (s *server) emit(name string) {
+	select {
+	case s.idleEventc <- name:
+	case <-s.quit:
+	}
+}
+
+// writeIdleResponse waits for a change in subsystems, or for the end of idle, signalled via endIdle. connDone is closed
+// once the client's connection is gone
+func (s *server) writeIdleResponse(p *textproto.Conn, id uint, endIdle, connDone chan struct{}, subsystems []string) {
+	p.StartResponse(id)
+	defer p.EndResponse(id)
+
+	req := &idleRequest{
+		endTokenc:  make(chan uint),
+		eventc:     make(chan string, 1),
+		subsystems: subsystems,
+	}
+	select {
+	case s.idleStartc <- req:
+	case <-s.quit:
+		return
+	}
+	token := <-req.endTokenc
+	defer func() {
+		select {
+		case s.idleEndc <- token:
+		case <-s.quit:
+		}
+	}()
+
+	s.idlers.Add(1)
+	select {
+	case name := <-req.eventc:
+		s.idlers.Add(-1)
+		p.PrintfLine("changed: %s", name)
+		p.PrintfLine("OK")
+		// Wait for the next request, which ends idle
+		select {
+		case <-endIdle:
+		case <-connDone:
+		case <-s.quit:
+		}
+	case <-endIdle:
+		s.idlers.Add(-1)
+		p.PrintfLine("OK")
+	case <-connDone:
+		s.idlers.Add(-1)
+	case <-s.quit:
+		s.idlers.Add(-1)
+	}
+}
+
+var knownSubsystems = []string{
+	"database",
+	"update",
+	"stored_playlist",
+	"playlist",
+	"player",
+	"mixer",
+	"output",
+	"options",
+}
+
+func indexID(v []uint, id uint) int {
+	for i, n := range v {
+		if id == n {
+			return i
+		}
+	}
+	return -1
+}
+
+func deleteID(v []uint, id uint) []uint {
+	i := indexID(v, id)
+	if i < 0 {
+		return v
+	}
+	copy(v[i:], v[i+1:])
+	return v[:len(v)-1]
+}
+
+func (s *server) broadcastIdleEvents() {
+	clientChans := make(map[uint]chan string)
+	subsys := make(map[string][]uint)
+	for _, name := range knownSubsystems {
+		subsys[name] = make([]uint, 0)
+	}
+	token := uint(0)
+	for {
+		select {
+		case req := <-s.idleStartc:
+			clientChans[token] = req.eventc
+			names := req.subsystems
+			if len(req.subsystems) == 0 {
+				names = knownSubsystems
+			}
+			for _, name := range names {
+				if _, ok := subsys[name]; !ok {
+					subsys[name] = make([]uint, 0)
+				}
+				subsys[name] = append(subsys[name], token)
+			}
+			req.endTokenc <- token
+			token++
+
+		case client := <-s.idleEndc:
+			delete(clientChans, client)
+			for name := range subsys {
+				subsys[name] = deleteID(subsys[name], client)
+			}
+
+		case name := <-s.idleEventc:
+			if clients, ok := subsys[name]; ok {
+				for _, c := range clients {
+					select {
+					case clientChans[c] <- name:
+					default:
+					}
+				}
+			}
+
+		case <-s.quit:
+			return
+		}
+	}
+}
+
+// Server is a fake MPD server listening on a local TCP port. It emulates a small library, the queue, playlists,
+// stickers, outputs and idle, and allows to simulate failures: a server that never responds (Silent), a server that
+// stops responding (Stall) and a server that dies (Kill).
+type Server struct {
+	silent     bool          // Whether to accept connections without ever responding
+	password   string        // Password required to run commands, if any
+	writeDelay time.Duration // Delay before each write to a client
+
+	mu      sync.Mutex
+	addr    string                // Address the server is listening on
+	ln      net.Listener          // Listener; nil when killed
+	srv     *server               // State of the current run
+	conns   map[net.Conn]struct{} // Open connections
+	stalled chan struct{}         // Closed when the server isn't stalled anymore; nil if not stalled
+}
+
+// Option configures a Server.
+type Option func(*Server)
+
+// Silent makes the server accept connections without ever sending anything.
+func Silent() Option {
+	return func(f *Server) { f.silent = true }
+}
+
+// Password makes the server require authentication with password before running commands.
+func Password(password string) Option {
+	return func(f *Server) { f.password = password }
+}
+
+// WriteDelay makes the server pause for d before every write to a client, which normally happens once per response
+// line. It simulates a slow server or network.
+func WriteDelay(d time.Duration) Option {
+	return func(f *Server) { f.writeDelay = d }
+}
+
+// slowConn is a net.Conn that delays every write
+type slowConn struct {
+	net.Conn
+	delay time.Duration
+}
+
+func (c slowConn) Write(b []byte) (int, error) {
+	time.Sleep(c.delay)
+	return c.Conn.Write(b)
+}
+
+// New starts a fake MPD server on a random local TCP port. The server is killed when the test finishes.
+func New(t testing.TB, opts ...Option) *Server {
+	t.Helper()
+	f, err := Start(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.Kill)
+	return f
+}
+
+// Start starts a fake MPD server on a random local TCP port. The caller must Kill it when done.
+func Start(opts ...Option) (*Server, error) {
+	f := &Server{}
+	for _, opt := range opts {
+		opt(f)
+	}
+	if err := f.listen("127.0.0.1:0"); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// Network returns the server's network, which is always "tcp".
+func (f *Server) Network() string {
+	return "tcp"
+}
+
+// Addr returns the address the server is listening on.
+func (f *Server) Addr() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.addr
+}
+
+func (f *Server) listen(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("mpdtest: listen failed: %w", err)
+	}
+	s := newServer()
+	f.mu.Lock()
+	f.addr, f.ln, f.srv, f.conns = ln.Addr().String(), ln, s, map[net.Conn]struct{}{}
+	f.mu.Unlock()
+	go s.broadcastIdleEvents()
+	go f.accept(ln, s)
+	return nil
+}
+
+func (f *Server) accept(ln net.Listener, s *server) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		f.mu.Lock()
+		if f.srv != s {
+			// Killed meanwhile
+			f.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		f.conns[conn] = struct{}{}
+		f.mu.Unlock()
+		if !f.silent {
+			go f.handleConnection(s, conn)
+		}
+	}
+}
+
+// Kill simulates MPD dying: the server stops listening and drops all connections. Its state gets lost.
+func (f *Server) Kill() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ln == nil {
+		return
+	}
+	_ = f.ln.Close()
+	close(f.srv.quit)
+	for conn := range f.conns {
+		_ = conn.Close()
+	}
+	f.ln, f.srv, f.conns = nil, nil, nil
+}
+
+// Restart brings a killed server back on the same address, with a fresh state.
+func (f *Server) Restart(t testing.TB) {
+	t.Helper()
+	if err := f.listen(f.Addr()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// IdleCount returns the number of connections waiting in idle.
+func (f *Server) IdleCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.srv == nil {
+		return 0
+	}
+	return int(f.srv.idlers.Load())
+}
+
+// Notify reports a change in the given subsystem to idling clients.
+func (f *Server) Notify(subsystem string) {
+	f.mu.Lock()
+	s := f.srv
+	f.mu.Unlock()
+	if s != nil {
+		s.emit(subsystem)
+	}
+}
+
+// Stall makes the server stop responding to requests (but keep reading them) until Unstall is called.
+func (f *Server) Stall() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stalled == nil {
+		f.stalled = make(chan struct{})
+	}
+}
+
+// Unstall makes a stalled server respond again, including to requests received while stalled.
+func (f *Server) Unstall() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stalled != nil {
+		close(f.stalled)
+		f.stalled = nil
+	}
+}
+
+// waitUnstalled blocks while the server is stalled. Returns false if the server or the connection is gone meanwhile
+func (f *Server) waitUnstalled(s *server, connDone chan struct{}) bool {
+	f.mu.Lock()
+	stalled := f.stalled
+	f.mu.Unlock()
+	if stalled == nil {
+		return true
+	}
+	select {
+	case <-stalled:
+		return true
+	case <-connDone:
+	case <-s.quit:
+	}
+	return false
+}
+
+func (f *Server) handleConnection(s *server, conn net.Conn) {
+	var rwc io.ReadWriteCloser = conn
+	if f.writeDelay > 0 {
+		rwc = slowConn{conn, f.writeDelay}
+	}
+	p := textproto.NewConn(rwc)
+	connDone := make(chan struct{})
+	defer func() {
+		close(connDone)
+		_ = p.Close()
+		f.mu.Lock()
+		delete(f.conns, conn)
+		f.mu.Unlock()
+	}()
+
+	id := p.Next()
+	p.StartRequest(id)
+	p.EndRequest(id)
+	p.StartResponse(id)
+	p.PrintfLine("OK MPD 0.23.0")
+	p.EndResponse(id)
+
+	authenticated := f.password == ""
+	endIdle := make(chan struct{})
+	inIdle := false
+	for {
+		id := p.Next()
+		p.StartRequest(id)
+		req, err := s.readRequest(p)
+		if err != nil {
+			return
+		}
+		// We need to do this inside request because idle response
+		// may not have ended yet, but it will end after the following.
+		if inIdle {
+			select {
+			case endIdle <- struct{}{}:
+			case <-s.quit:
+				return
+			}
+			inIdle = false
+		}
+		p.EndRequest(id)
+
+		if !f.waitUnstalled(s, connDone) {
+			return
+		}
+
+		// Check permissions
+		cmdName := ""
+		if len(req.args) > 0 {
+			cmdName = req.args[0]
+		} else if len(req.cmdList) > 0 && len(req.cmdList[0]) > 0 {
+			cmdName = req.cmdList[0][0]
+		}
+		if req.typ == simple && cmdName == "password" {
+			p.StartResponse(id)
+			if len(req.args) == 2 && req.args[1] == f.password {
+				authenticated = true
+				p.PrintfLine("OK")
+			} else {
+				p.PrintfLine("ACK [3@0] {password} incorrect password")
+			}
+			p.EndResponse(id)
+			continue
+		}
+		if !authenticated && req.typ != noIdle && cmdName != "close" {
+			p.StartResponse(id)
+			p.PrintfLine("ACK [4@0] {%s} you don't have permission for \"%s\"", cmdName, cmdName)
+			p.EndResponse(id)
+			continue
+		}
+
+		if req.typ == idle {
+			inIdle = true
+			go s.writeIdleResponse(p, id, endIdle, connDone, req.args[1:])
+			// writeIdleResponse does it's own StartResponse/EndResponse
+			continue
+		}
+
+		p.StartResponse(id)
+		s.mu.Lock()
+		closed := false
+		switch req.typ {
+		case noIdle:
+		case commandListOk:
+			ok := true
+			for _, args := range req.cmdList {
+				ok, closed = s.writeResponse(p, args, "list_OK")
+				if closed || !ok {
+					break
+				}
+			}
+			if ok && !closed {
+				p.PrintfLine("OK")
+			}
+		case simple:
+			_, closed = s.writeResponse(p, req.args, "OK")
+		}
+		s.mu.Unlock()
+		p.EndResponse(id)
+		if closed {
+			return
+		}
+	}
+}

@@ -28,12 +28,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fhs/gompd/v2/mpd"
 	"github.com/godbus/dbus/v5"
 	"github.com/gotk3/gotk3/gdk"
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/yktoo/ymuse/internal/config"
+	"github.com/yktoo/ymuse/internal/mpd"
 	"github.com/yktoo/ymuse/internal/util"
 )
 

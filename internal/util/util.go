@@ -17,12 +17,13 @@ package util
 
 import (
 	"fmt"
-	"github.com/fhs/gompd/v2/mpd"
-	"github.com/gotk3/gotk3/glib"
 	"html/template"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/gotk3/gotk3/glib"
+	"github.com/yktoo/ymuse/internal/mpd"
 )
 
 var (

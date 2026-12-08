@@ -1,0 +1,112 @@
+// Copyright 2013 The GoMPD Authors. All rights reserved.
+// Use of this source code is governed by the MIT
+// license that can be found in the LICENSE file.
+
+package mpd
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/yktoo/ymuse/internal/mpd/mpdtest"
+)
+
+func localWatch(t *testing.T, names ...string) *Watcher {
+	t.Helper()
+	srv := testServer(t)
+	w, err := testDialer.Watch(context.Background(), srv.Network(), srv.Addr(), names...)
+	if err != nil {
+		t.Fatalf("Watch(%q) = %v, %s want PTR, nil", srv.Addr(), w, err)
+	}
+	return w
+}
+
+func loadTestFiles(t *testing.T, cli *Client, n int) (ok bool) {
+	if err := cli.Clear(); err != nil {
+		t.Fatalf("Client.Clear failed: %s\n", err)
+	}
+	files, err := cli.GetFiles()
+	if err != nil {
+		t.Fatalf("Client.GetFiles failed: %s\n", err)
+	}
+	if len(files) < n {
+		t.Log("Add files to your MPD to run this test.")
+		return
+	}
+	for i := range n {
+		if err = cli.Add(files[i]); err != nil {
+			t.Fatalf("Client.Add failed: %s\n", err)
+		}
+	}
+	return true
+}
+
+// waitIdle waits until the given number of connections idle on the server
+func waitIdle(t *testing.T, srv *mpdtest.Server, n int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for srv.IdleCount() != n {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %d idle connections, got %d", n, srv.IdleCount())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// wantEvent waits for an event from the watcher and checks it
+func wantEvent(t *testing.T, w *Watcher, want string) {
+	t.Helper()
+	select {
+	case subsystem := <-w.Event:
+		if subsystem != want {
+			t.Fatalf("Unexpected result: %q != %q", subsystem, want)
+		}
+	case err := <-w.Error:
+		t.Fatalf("Client.idle failed: %s", err)
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for %q event", want)
+	}
+}
+
+func TestWatcher(t *testing.T) {
+	c := localDial(t)
+	defer teardown(c, t)
+	if !loadTestFiles(t, c, 10) {
+		return
+	}
+
+	srv := testServer(t)
+	w := localWatch(t, "player")
+	defer w.Close()
+	waitIdle(t, srv, 1)
+
+	if err := c.Play(-1); err != nil { // player change
+		t.Fatalf("Client.Play failed: %s\n", err)
+	}
+	wantEvent(t, w, "player")
+
+	// Once Subsystems returns, the previous idle has ended: wait for the next one
+	waitIdle(t, srv, 1)
+	w.Subsystems("options", "playlist")
+	waitIdle(t, srv, 1)
+
+	if err := c.Stop(); err != nil { // player change, not watched anymore
+		t.Fatalf("Client.Stop failed: %s\n", err)
+	}
+	if err := c.Delete(5, -1); err != nil { // playlist change
+		t.Fatalf("Client.Delete failed: %s\n", err)
+	}
+	wantEvent(t, w, "playlist")
+}
+
+func TestWatcher_Notify(t *testing.T) {
+	srv := testServer(t)
+	w := localWatch(t)
+	defer w.Close()
+	for _, name := range []string{"mixer", "options", "database"} {
+		waitIdle(t, srv, 1)
+		srv.Notify(name)
+		wantEvent(t, w, name)
+	}
+}

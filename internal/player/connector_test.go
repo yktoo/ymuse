@@ -16,136 +16,15 @@
 package player
 
 import (
-	"bufio"
-	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yktoo/ymuse/internal/mpd"
+	"github.com/yktoo/ymuse/internal/mpd/mpdtest"
 )
-
-// fakeMPD is a minimal MPD server for connector tests
-type fakeMPD struct {
-	ln      net.Listener
-	silent  bool // Whether to accept connections without ever responding
-	mu      sync.Mutex
-	conns   []net.Conn
-	idlers  map[net.Conn]bool // Connections waiting in idle
-	running bool
-}
-
-// newFakeMPD starts a fake MPD server on a random local port
-func newFakeMPD(t *testing.T, silent bool) *fakeMPD {
-	t.Helper()
-	f := &fakeMPD{silent: silent}
-	f.listen(t, "127.0.0.1:0")
-	t.Cleanup(f.kill)
-	return f
-}
-
-func (f *fakeMPD) listen(t *testing.T, addr string) {
-	t.Helper()
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.mu.Lock()
-	f.ln, f.idlers, f.running = ln, map[net.Conn]bool{}, true
-	f.mu.Unlock()
-	go f.accept(ln)
-}
-
-func (f *fakeMPD) addr() string {
-	return f.ln.Addr().String()
-}
-
-func (f *fakeMPD) accept(ln net.Listener) {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		f.mu.Lock()
-		f.conns = append(f.conns, conn)
-		f.mu.Unlock()
-		if !f.silent {
-			go f.serve(conn)
-		}
-	}
-}
-
-func (f *fakeMPD) serve(conn net.Conn) {
-	f.write(conn, "OK MPD 0.23.0\n")
-	r := bufio.NewReader(conn)
-	for {
-		line, err := r.ReadString('\n')
-		if err != nil {
-			return
-		}
-		switch {
-		case strings.HasPrefix(line, "status"):
-			f.write(conn, "volume: 50\nstate: stop\nOK\n")
-		case strings.HasPrefix(line, "idle"):
-			// Respond on notify() or noidle
-			f.mu.Lock()
-			f.idlers[conn] = true
-			f.mu.Unlock()
-		case strings.HasPrefix(line, "noidle"):
-			f.mu.Lock()
-			delete(f.idlers, conn)
-			f.mu.Unlock()
-			f.write(conn, "OK\n")
-		default:
-			f.write(conn, "OK\n")
-		}
-	}
-}
-
-func (f *fakeMPD) write(conn net.Conn, s string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	_, _ = conn.Write([]byte(s))
-}
-
-// idleCount returns the number of connections waiting in idle
-func (f *fakeMPD) idleCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.idlers)
-}
-
-// notify reports a change in the given subsystem to all idling clients
-func (f *fakeMPD) notify(subsystem string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for conn := range f.idlers {
-		_, _ = conn.Write([]byte("changed: " + subsystem + "\nOK\n"))
-	}
-	clear(f.idlers)
-}
-
-// kill simulates MPD dying: it stops listening and drops all connections
-func (f *fakeMPD) kill() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.running {
-		return
-	}
-	f.running = false
-	_ = f.ln.Close()
-	for _, conn := range f.conns {
-		_ = conn.Close()
-	}
-	f.conns = nil
-	clear(f.idlers)
-}
-
-// restart brings a killed server back on the same address
-func (f *fakeMPD) restart(t *testing.T) {
-	t.Helper()
-	f.listen(t, f.addr())
-}
 
 // within fails the test if fn doesn't return in time
 func within(t *testing.T, d time.Duration, what string, fn func()) {
@@ -206,9 +85,9 @@ func (r *subsystemRecorder) take() []string {
 }
 
 func TestConnector_ConnectAndStop(t *testing.T) {
-	f := newFakeMPD(t, false)
+	f := mpdtest.New(t)
 	c := newTestConnector()
-	c.Start("tcp", f.addr(), "", true)
+	c.Start("tcp", f.Addr(), "", true)
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 
 	within(t, time.Second, "Stop()", c.Stop)
@@ -218,9 +97,9 @@ func TestConnector_ConnectAndStop(t *testing.T) {
 }
 
 func TestConnector_StopWhileConnectingToUnresponsiveServer(t *testing.T) {
-	f := newFakeMPD(t, true)
+	f := mpdtest.New(t, mpdtest.Silent())
 	c := newTestConnector()
-	c.Start("tcp", f.addr(), "", true)
+	c.Start("tcp", f.Addr(), "", true)
 	waitFor(t, 3*time.Second, "connecting", func() bool { _, connecting := c.ConnectStatus(); return connecting })
 
 	// The connector is now stuck waiting for the MPD greeting: Stop() must not wait for it
@@ -230,8 +109,8 @@ func TestConnector_StopWhileConnectingToUnresponsiveServer(t *testing.T) {
 	}
 
 	// Reconnecting elsewhere must work right away
-	f2 := newFakeMPD(t, false)
-	c.Start("tcp", f2.addr(), "", true)
+	f2 := mpdtest.New(t)
+	c.Start("tcp", f2.Addr(), "", true)
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 	within(t, time.Second, "Stop()", c.Stop)
 }
@@ -240,9 +119,9 @@ func TestConnector_ConnectTimeout(t *testing.T) {
 	defer func(d time.Duration) { mpdConnectTimeout = d }(mpdConnectTimeout)
 	mpdConnectTimeout = 200 * time.Millisecond
 
-	f := newFakeMPD(t, true)
+	f := mpdtest.New(t, mpdtest.Silent())
 	c := newTestConnector()
-	c.Start("tcp", f.addr(), "", false)
+	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 
 	waitFor(t, 3*time.Second, "connection error", func() bool {
@@ -251,22 +130,22 @@ func TestConnector_ConnectTimeout(t *testing.T) {
 }
 
 func TestConnector_MPDKilled(t *testing.T) {
-	f := newFakeMPD(t, false)
+	f := mpdtest.New(t)
 	rec := &subsystemRecorder{}
 	c := NewConnector(func() {}, func() {}, rec.record)
-	c.Start("tcp", f.addr(), "", true)
+	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 
 	// Wait for the watcher, and make sure it delivers changes
-	waitFor(t, 3*time.Second, "watcher", func() bool { return f.idleCount() > 0 })
-	f.notify("player")
+	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+	f.Notify("player")
 	waitFor(t, 3*time.Second, "subsystem change", func() bool { return rec.count() > 0 })
 	if got := rec.take(); len(got) != 1 || got[0] != "player" {
 		t.Errorf("subsystem changes = %q, want [player]", got)
 	}
 
 	// Kill MPD: the connector must notice that and stay idle, without any further notifications
-	f.kill()
+	f.Kill()
 	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
 	time.Sleep(time.Second)
 	if got := rec.take(); len(got) > 0 {
@@ -277,19 +156,19 @@ func TestConnector_MPDKilled(t *testing.T) {
 	}
 
 	// Bring MPD back: the connector must reconnect and watch again
-	f.restart(t)
+	f.Restart(t)
 	waitFor(t, 5*time.Second, "reconnection", func() bool { connected, _ := c.ConnectStatus(); return connected })
-	waitFor(t, 5*time.Second, "watcher", func() bool { return f.idleCount() > 0 })
-	f.notify("mixer")
+	waitFor(t, 5*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+	f.Notify("mixer")
 	waitFor(t, 3*time.Second, "subsystem change", func() bool { return len(rec.take()) > 0 })
 }
 
 func TestConnector_FailedConnectWithoutReconnect(t *testing.T) {
-	f := newFakeMPD(t, false)
-	f.kill()
+	f := mpdtest.New(t)
+	f.Kill()
 	var statusChanges atomic.Int32
 	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
-	c.Start("tcp", f.addr(), "", false)
+	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 
 	waitFor(t, 3*time.Second, "connection error", func() bool { return c.Status()["error"] != "" })
@@ -301,21 +180,21 @@ func TestConnector_FailedConnectWithoutReconnect(t *testing.T) {
 }
 
 func TestConnector_RestartAfterConnectionLost(t *testing.T) {
-	f := newFakeMPD(t, false)
+	f := mpdtest.New(t)
 	var heartbeats atomic.Int32
 	c := NewConnector(func() {}, func() { heartbeats.Add(1) }, func(string) {})
-	c.Start("tcp", f.addr(), "", false)
+	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 
 	// Lose the connection: the connector is now neither connected nor connecting, but still running
-	f.kill()
+	f.Kill()
 	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
 
 	// Restart it, as MainWindow.connect() does: the previous goroutines must be gone
 	c.Stop()
-	f.restart(t)
-	c.Start("tcp", f.addr(), "", false)
+	f.Restart(t)
+	c.Start("tcp", f.Addr(), "", false)
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 
 	// There's one heartbeat a second, unless there are leftover connect goroutines
@@ -324,4 +203,72 @@ func TestConnector_RestartAfterConnectionLost(t *testing.T) {
 	if n := heartbeats.Load(); n > 3 {
 		t.Errorf("got %d heartbeats in 2.5s, want at most 3", n)
 	}
+}
+
+func TestConnector_StalledMPD(t *testing.T) {
+	defer func(d time.Duration) { mpdCommandTimeout = d }(mpdCommandTimeout)
+	mpdCommandTimeout = 200 * time.Millisecond
+
+	f := mpdtest.New(t)
+	c := newTestConnector()
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+
+	// MPD stops responding: commands must fail instead of blocking the caller (the UI), and the connection is lost
+	f.Stall()
+	var err error
+	ran := false
+	within(t, time.Second, "IfConnected()", func() {
+		c.IfConnected(func(client *mpd.Client) { ran = true; _, err = client.Status() })
+	})
+	if !ran {
+		t.Fatal("IfConnected() didn't run the call: the connection was lost too early")
+	}
+	if !mpd.IsTimeout(err) {
+		t.Errorf("Status() on a stalled MPD error = %v, want a timeout", err)
+	}
+	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
+	if status := c.Status(); !strings.Contains(status["error"], "timeout") {
+		t.Errorf("Status() after MPD stalled = %v, want a timeout error", status)
+	}
+
+	// MPD is back: the connector must reconnect and watch again
+	f.Unstall()
+	waitFor(t, 5*time.Second, "reconnection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+	waitFor(t, 5*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+}
+
+func TestConnector_ConnectTimeoutAfterGreeting(t *testing.T) {
+	defer func(d time.Duration) { mpdConnectTimeout = d }(mpdConnectTimeout)
+	mpdConnectTimeout = 200 * time.Millisecond
+
+	// MPD greets, but never responds to commands: the connect timeout must cover the status request too
+	f := mpdtest.New(t)
+	f.Stall()
+	c := newTestConnector()
+	c.Start("tcp", f.Addr(), "", false)
+	defer c.Stop()
+
+	waitFor(t, 2*time.Second, "connection error", func() bool {
+		return strings.Contains(c.Status()["error"], "timed out")
+	})
+	if connected, connecting := c.ConnectStatus(); connected || connecting {
+		t.Errorf("ConnectStatus() after connect timeout = %v, %v, want false, false", connected, connecting)
+	}
+}
+
+func TestConnector_StopWhileRequestStalled(t *testing.T) {
+	f := mpdtest.New(t)
+	c := newTestConnector()
+	c.Start("tcp", f.Addr(), "", true)
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+
+	// A request to the stalled MPD holds the client lock until it times out (mpdCommandTimeout is long): Stop() must not
+	// wait for it
+	f.Stall()
+	go c.IfConnected(func(client *mpd.Client) { _, _ = client.Status() })
+	time.Sleep(100 * time.Millisecond)
+	within(t, time.Second, "Stop()", c.Stop)
 }
