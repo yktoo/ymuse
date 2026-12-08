@@ -15,7 +15,7 @@ type Quoted string
 //
 // Strings in args are automatically quoted so that spaces are preserved.
 // Pass strings as Quoted type if this is not desired.
-func (c *Client) Command(format string, args ...interface{}) *Command {
+func (c *Client) Command(format string, args ...any) *Command {
 	for i := range args {
 		switch s := args[i].(type) {
 		case Quoted: // ignore

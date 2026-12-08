@@ -21,7 +21,7 @@ const (
 
 type command struct {
 	cmd     string
-	promise interface{}
+	promise any
 	typeOf  cmdType
 }
 

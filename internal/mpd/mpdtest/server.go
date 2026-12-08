@@ -221,10 +221,10 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 		p.PrintfLine("No command given")
 		return
 	}
-	ack := func(format string, a ...interface{}) error {
+	ack := func(format string, a ...any) error {
 		return p.PrintfLine("ACK {"+args[0]+"} "+format, a...)
 	}
-	ackWithCode := func(code int, format string, a ...interface{}) error {
+	ackWithCode := func(code int, format string, a ...any) error {
 		return p.PrintfLine(fmt.Sprintf("ACK [%d@0] {%s} %s", code, args[0], format), a...)
 	}
 	switch args[0] {

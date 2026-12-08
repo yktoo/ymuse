@@ -140,14 +140,14 @@ func (c *Client) protocolError(msg string) error {
 // We are reimplemeting Cmd() and PrintfLine() from textproto here, because
 // the original functions append CR-LF to the end of commands. This behavior
 // violates the MPD protocol: Commands must be terminated by '\n'.
-func (c *Client) cmd(format string, args ...interface{}) (uint, error) {
+func (c *Client) cmd(format string, args ...any) (uint, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	return c.cmdLocked(format, args...)
 }
 
 // cmdLocked sends a command like cmd, with writeMu already held.
-func (c *Client) cmdLocked(format string, args ...interface{}) (uint, error) {
+func (c *Client) cmdLocked(format string, args ...any) (uint, error) {
 	if err := c.Err(); err != nil {
 		return 0, err
 	}
@@ -165,7 +165,7 @@ func (c *Client) cmdLocked(format string, args ...interface{}) (uint, error) {
 	return id, nil
 }
 
-func (c *Client) printfLine(format string, args ...interface{}) error {
+func (c *Client) printfLine(format string, args ...any) error {
 	fmt.Fprintf(c.text.W, format, args...)
 	c.text.W.WriteByte('\n')
 	if err := c.text.W.Flush(); err != nil {
@@ -306,11 +306,11 @@ func (c *Client) readAttrsList(startKey string) (attrs []Attrs, err error) {
 		if len(attrs) == 0 {
 			return nil, c.protocolError("unexpected: " + line)
 		}
-		i := strings.Index(line, ": ")
-		if i < 0 {
+		before, after, ok := strings.Cut(line, ": ")
+		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		attrs[len(attrs)-1][line[0:i]] = line[i+2:]
+		attrs[len(attrs)-1][before] = after
 	}
 	return attrs, nil
 }
@@ -325,12 +325,12 @@ func (c *Client) readAttrs(terminator string) (attrs Attrs, err error) {
 		if line == terminator {
 			break
 		}
-		z := strings.Index(line, ": ")
-		if z < 0 {
+		before, after, ok := strings.Cut(line, ": ")
+		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		key := line[0:z]
-		attrs[key] = line[z+2:]
+		key := before
+		attrs[key] = after
 	}
 	return
 }
@@ -758,11 +758,11 @@ func (c *Client) ListAllInfo(uri string) ([]Attrs, error) {
 		}
 
 		if inEntry {
-			i := strings.Index(line, ": ")
-			if i < 0 {
+			before, after, ok := strings.Cut(line, ": ")
+			if !ok {
 				return nil, c.protocolError("can't parse line: " + line)
 			}
-			attrs[len(attrs)-1][line[0:i]] = line[i+2:]
+			attrs[len(attrs)-1][before] = after
 		}
 	}
 	return attrs, nil
@@ -793,11 +793,11 @@ func (c *Client) ListInfo(uri string) ([]Attrs, error) {
 		if len(attrs) == 0 {
 			return nil, c.protocolError("unexpected: " + line)
 		}
-		i := strings.Index(line, ": ")
-		if i < 0 {
+		before, after, ok := strings.Cut(line, ": ")
+		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		attrs[len(attrs)-1][strings.ToLower(line[0:i])] = line[i+2:]
+		attrs[len(attrs)-1][strings.ToLower(before)] = after
 	}
 	return attrs, nil
 }
@@ -977,11 +977,11 @@ func parseSticker(s string) (*Sticker, error) {
 	// it's impossible to determine where the name ends and value starts.
 	// Assume that '=' is more likely to occur in the value
 	// (e.g. base64 encoded data -- see #39).
-	i := strings.Index(s, "=")
-	if i < 0 {
+	before, after, ok := strings.Cut(s, "=")
+	if !ok {
 		return nil, textproto.ProtocolError("parsing sticker failed")
 	}
-	return newSticker(s[:i], s[i+1:]), nil
+	return newSticker(before, after), nil
 }
 
 // StickerDelete deletes sticker for the song with given URI.

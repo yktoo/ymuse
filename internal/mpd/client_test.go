@@ -118,7 +118,7 @@ func TestPlaylistInfo(t *testing.T) {
 	if len(files) < all {
 		t.Fatalf("Add more then %d audio file to your MPD to run this test.", all)
 	}
-	for i := 0; i < all; i++ {
+	for i := range all {
 		if err = cli.Add(files[i]); err != nil {
 			t.Fatalf("Client.Add failed: %s\n", err)
 		}
@@ -394,7 +394,7 @@ func TestPlaylistFunctions(t *testing.T) {
 		t.Log("Add more then 1 audio file to your MPD to run this test.")
 		return
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err = cli.PlaylistAdd("Test Playlist", files[i]); err != nil {
 			t.Fatalf("Client.PlaylistAdd failed: %s\n", err)
 		}
