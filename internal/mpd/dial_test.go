@@ -7,6 +7,7 @@ package mpd
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestDial_IOTimeout(t *testing.T) {
 	within(t, time.Second, "Dial()", func() {
 		_, err = Dialer{Timeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	})
-	if !IsTimeout(err) {
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("Dial() error = %v, want a timeout", err)
 	}
 }

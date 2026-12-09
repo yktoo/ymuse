@@ -6,7 +6,6 @@ package mpd
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/textproto"
 	"strings"
@@ -108,10 +107,4 @@ func (c *timeoutConn) Write(b []byte) (int, error) {
 		return 0, err
 	}
 	return c.Conn.Write(b)
-}
-
-// IsTimeout reports whether err is caused by an I/O timeout.
-func IsTimeout(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
 }

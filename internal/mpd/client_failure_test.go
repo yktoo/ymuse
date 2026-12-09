@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/textproto"
+	"os"
 	"testing"
 	"time"
 
@@ -24,23 +25,23 @@ func TestClient_Timeout(t *testing.T) {
 
 	srv.Stall()
 	within(t, time.Second, "Status()", func() { _, err = c.Status() })
-	if !IsTimeout(err) {
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Status() on a stalled server error = %v, want a timeout", err)
 	}
-	if !IsTimeout(c.Err()) {
+	if !errors.Is(c.Err(), os.ErrDeadlineExceeded) {
 		t.Errorf("Err() = %v, want a timeout", c.Err())
 	}
 
 	// The connection must stay unusable once the server responds again, as the response stream is out of sync
 	srv.Unstall()
-	if _, err := c.Status(); !IsTimeout(err) {
+	if _, err := c.Status(); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("Status() after a timeout error = %v, want the timeout error", err)
 	}
 	within(t, time.Second, "Close()", func() { err = c.Close() })
 	if err != nil {
 		t.Errorf("Close() after a timeout error = %v, want nil", err)
 	}
-	if !IsTimeout(c.Err()) {
+	if !errors.Is(c.Err(), os.ErrDeadlineExceeded) {
 		t.Errorf("Err() after Close() = %v, want the original timeout error", c.Err())
 	}
 }
@@ -146,7 +147,7 @@ func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
 	for range 2 {
 		select {
 		case err := <-errs:
-			if !IsTimeout(err) {
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
 				t.Errorf("Status() error = %v, want a timeout", err)
 			}
 		case <-time.After(time.Second):

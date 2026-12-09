@@ -16,6 +16,8 @@
 package player
 
 import (
+	"errors"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,7 +224,7 @@ func TestConnector_StalledMPD(t *testing.T) {
 	if !ran {
 		t.Fatal("IfConnected() didn't run the call: the connection was lost too early")
 	}
-	if !mpd.IsTimeout(err) {
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("Status() on a stalled MPD error = %v, want a timeout", err)
 	}
 	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
