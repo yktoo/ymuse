@@ -6,6 +6,7 @@ package mpd
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -109,4 +110,106 @@ func TestWatcher_Notify(t *testing.T) {
 		srv.Notify(name)
 		wantEvent(t, w, name)
 	}
+}
+
+func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
+	srv := mpdtest.New(t)
+	w, err := Dialer{Timeout: 50 * time.Millisecond}.Watch(context.Background(), srv.Network(), srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer teardown(w, t)
+	waitIdle(t, srv, 1)
+	time.Sleep(200 * time.Millisecond)
+	srv.Notify("player")
+	wantEvent(t, w, "player")
+}
+
+func TestWatcher_CloseStalled(t *testing.T) {
+	srv := mpdtest.New(t)
+	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, srv, 1)
+
+	// Leave an event unread, and make the server unresponsive
+	srv.Notify("player")
+	srv.Stall()
+	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
+	within(t, 500*time.Millisecond, "second Close()", func() { teardown(w, t) })
+}
+
+func TestWatcher_ServerKilled(t *testing.T) {
+	srv := mpdtest.New(t)
+	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer teardown(w, t)
+	waitIdle(t, srv, 1)
+	srv.Kill()
+
+	// The watcher must report the error, then close both channels
+	select {
+	case err := <-w.Error:
+		if err == nil {
+			t.Error("got nil error, want the connection error")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no error reported after the server was killed")
+	}
+	within(t, time.Second, "channels closing", func() {
+		for range w.Event {
+		}
+		for range w.Error {
+		}
+	})
+	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
+}
+
+func TestWatcher_SubsystemsAfterServerKilled(t *testing.T) {
+	srv := mpdtest.New(t)
+	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer teardown(w, t)
+	waitIdle(t, srv, 1)
+	srv.Kill()
+	select {
+	case err := <-w.Error:
+		if err == nil {
+			t.Error("got nil error, want the connection error")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no error reported after the server was killed")
+	}
+	within(t, time.Second, "Subsystems()", func() { w.Subsystems("player") })
+}
+
+func TestWatcher_StopsOnMPDError(t *testing.T) {
+	// Without the password, MPD refuses idle: the watcher must report it once and stop, rather than spin
+	srv := mpdtest.New(t, mpdtest.Password("secret"))
+	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer teardown(w, t)
+
+	var mpdErr Error
+	select {
+	case err := <-w.Error:
+		if !errors.As(err, &mpdErr) || mpdErr.Code != ErrorPermission {
+			t.Errorf("watcher error = %v, want code %v", err, ErrorPermission)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no error reported")
+	}
+	within(t, time.Second, "channels closing", func() {
+		for range w.Event {
+		}
+		for range w.Error {
+		}
+	})
 }

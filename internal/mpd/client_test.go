@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/textproto"
 	"reflect"
 	"sync"
 	"testing"
@@ -730,5 +731,42 @@ func TestReadPicture(t *testing.T) {
 	// Failed requests must leave the connection in sync
 	if _, err := cli.Status(); err != nil {
 		t.Errorf("Status() after ReadPicture() calls failed: %v", err)
+	}
+}
+
+func TestClient_ReadPictureWithoutPicture(t *testing.T) {
+	c := localDial(t)
+	defer teardown(c, t)
+
+	// MPD responds with a bare OK: that's no picture, and not a reason to drop the connection
+	data, err := c.ReadPicture("/file/without-picture")
+	if err != nil || len(data) != 0 {
+		t.Errorf("ReadPicture() = %v, %v, want empty data and no error", data, err)
+	}
+	if c.Err() != nil {
+		t.Fatalf("Err() after ReadPicture() = %v, want nil", c.Err())
+	}
+	if _, err := c.Status(); err != nil {
+		t.Errorf("Status() after ReadPicture() failed: %v", err)
+	}
+}
+
+func TestClient_ReadPictureMalformedLength(t *testing.T) {
+	for _, uri := range []string{"/file/with/negative-length", "/file/with/huge-length", "/file/with/negative-size"} {
+		t.Run(uri, func(t *testing.T) {
+			c := localDial(t)
+			defer teardown(c, t)
+
+			// The response can't be trusted: it must fail the connection instead of panicking or allocating the
+			// announced amount of memory
+			data, err := c.ReadPicture(uri)
+			var protoErr textproto.ProtocolError
+			if !errors.As(err, &protoErr) || data != nil {
+				t.Errorf("ReadPicture() = %v, %v, want no data and a protocol error", data, err)
+			}
+			if c.Err() == nil {
+				t.Error("Err() after ReadPicture() = nil, want the connection failed")
+			}
+		})
 	}
 }
