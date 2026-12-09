@@ -29,7 +29,7 @@ goreleaser release --clean --skip=publish --snapshot   # local DEB/RPM build
 
 Tests in `internal/player` call `gtk.Init` and need a display; headless, run them under Xvfb (`DISPLAY=:99 Xvfb :99 &`), as CI does.
 
-CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v*` tags: `go generate`, gofmt check, `go test`, then goreleaser + snap build; tags publish a release and a stable snap, `dev` publishes an edge snap.
+CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v*` tags, and on pull requests to `dev`: `go generate`, gofmt check, `go vet`, `go test -race`, then (pushes only) goreleaser + snap build; tags publish a release and a stable snap, `dev` publishes an edge snap.
 
 ## Architecture
 

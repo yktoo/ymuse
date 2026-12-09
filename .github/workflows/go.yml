@@ -6,6 +6,9 @@ on:
       - dev
     tags:
       - v*
+  pull_request:
+    branches:
+      - dev
 
 jobs:
 
@@ -32,13 +35,18 @@ jobs:
     - name: Verify format
       run: test `gofmt -l . | wc -l` = 0
 
+    - name: Vet
+      run: go vet ./...
+
     - name: Unit test
       run: |
         export DISPLAY=:99.0
         sudo /usr/bin/Xvfb $DISPLAY &>/dev/null &
-        go test -v ./...
+        go test -race -v ./...
 
   deploy:
+    # Pull requests are only built and tested
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     steps:
