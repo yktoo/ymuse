@@ -794,3 +794,25 @@ func TestClient_ReadPictureMalformedLength(t *testing.T) {
 		})
 	}
 }
+
+func TestErrorResponses(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+
+	// MPD reports the index of the failed command in a command list
+	cl := cli.BeginCommandList()
+	cl.Ping()
+	cl.DeleteID(12345)
+	var mpdErr Error
+	if err := cl.End(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist || mpdErr.CommandListIndex != 1 {
+		t.Errorf("CommandList.End() = %#v, want ErrorNoExist at index 1", err)
+	}
+
+	// An empty command is an error too
+	if err := cli.Command("").OK(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorUnknown {
+		t.Errorf(`Command("") = %#v, want ErrorUnknown`, err)
+	}
+	if _, err := cli.Status(); err != nil {
+		t.Errorf("Status() after the errors failed: %v", err)
+	}
+}

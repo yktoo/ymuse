@@ -213,3 +213,47 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 		}
 	})
 }
+
+func TestWatcher_ChangesWhileNotIdling(t *testing.T) {
+	srv := testServer(t)
+	w := localWatch(t)
+	defer teardown(w, t)
+
+	// Whichever change ends the idle, the other one must be reported by the next idle, not lost
+	waitIdle(t, srv, 1)
+	srv.Notify("player")
+	srv.Notify("mixer")
+	got := map[string]bool{}
+	for range 2 {
+		select {
+		case subsystem := <-w.Event:
+			got[subsystem] = true
+		case err := <-w.Error:
+			t.Fatalf("watcher failed: %v", err)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for events, got %v", got)
+		}
+	}
+	if !got["player"] || !got["mixer"] {
+		t.Errorf("events = %v, want player and mixer", got)
+	}
+}
+
+func TestIdle_ReportsPendingChanges(t *testing.T) {
+	srv := testServer(t)
+	c := localDial(t)
+	defer teardown(c, t)
+
+	// Changes made before idle are reported at once, all in one response. The unsubscribed ones are cleared too
+	srv.Notify("mixer")
+	srv.Notify("options")
+	srv.Notify("player")
+	got, err := c.idle("player", "mixer")
+	if err != nil || len(got) != 2 || got[0] != "player" || got[1] != "mixer" {
+		t.Fatalf("idle(player, mixer) = %q, %v, want [player mixer]", got, err)
+	}
+	srv.Notify("database")
+	if got, err := c.idle(); err != nil || len(got) != 1 || got[0] != "database" {
+		t.Errorf("idle() = %q, %v, want [database]", got, err)
+	}
+}

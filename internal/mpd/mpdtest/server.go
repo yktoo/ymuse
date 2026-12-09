@@ -23,8 +23,10 @@ import (
 // attrs is a set of attributes returned by MPD.
 type attrs map[string]string
 
+// MPD's ACK error codes
 const (
 	accErrorArg     = 2
+	accErrorUnknown = 5
 	accErrorNoExist = 50
 )
 
@@ -180,11 +182,10 @@ type server struct {
 	songStickers    map[string]stickers
 	pos             int // in currentPlaylist
 	artwork         []byte
-	idleEventc      chan string
-	idleStartc      chan *idleRequest
-	idleEndc        chan uint
-	idlers          atomic.Int32  // Number of connections waiting in idle
-	quit            chan struct{} // Closed once the server is shut down
+	idleMu          sync.Mutex               // Guards idleClients. Separate from mu, as commands emit changes
+	idleClients     map[*idleClient]struct{} // Idle state of every connection
+	idlers          atomic.Int32             // Number of connections waiting in idle
+	quit            chan struct{}            // Closed once the server is shut down
 }
 
 func newServer() *server {
@@ -197,9 +198,7 @@ func newServer() *server {
 		currentPlaylist: newPlaylist(),
 		pos:             0,
 		artwork:         []byte{0x01, 0x02, 0x03, 0x04, 0x05},
-		idleEventc:      make(chan string),
-		idleStartc:      make(chan *idleRequest),
-		idleEndc:        make(chan uint),
+		idleClients:     make(map[*idleClient]struct{}),
 		quit:            make(chan struct{}),
 	}
 	for i := 0; i < len(s.database); i++ {
@@ -230,16 +229,18 @@ func writeBinaryChunk(p *textproto.Conn, data []byte, offset, length int) {
 	_ = p.W.WriteByte('\n')
 }
 
-func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) (cmdOk, closed bool) {
+// writeResponse runs the command in args and writes its response, terminated with okLine if it succeeds. idx is the
+// command's index in a command list, reported in ACK responses (0 outside command lists)
+func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, idx int) (cmdOk, closed bool) {
 	if len(args) < 1 {
-		printf(p, "No command given")
+		printf(p, "ACK [%d@%d] {} No command given", accErrorUnknown, idx)
 		return
 	}
-	ack := func(format string, a ...any) {
-		printf(p, "ACK {%s} %s", args[0], fmt.Sprintf(format, a...))
-	}
 	ackWithCode := func(code int, format string, a ...any) {
-		printf(p, "ACK [%d@0] {%s} %s", code, args[0], fmt.Sprintf(format, a...))
+		printf(p, "ACK [%d@%d] {%s} %s", code, idx, args[0], fmt.Sprintf(format, a...))
+	}
+	ack := func(format string, a ...any) {
+		ackWithCode(accErrorArg, format, a...)
 	}
 cmd:
 	switch args[0] {
@@ -809,7 +810,7 @@ cmd:
 			}
 		}
 	default:
-		printf(p, "ACK [5@0] {} unknown command %q", args[0])
+		printf(p, "ACK [%d@%d] {} unknown command %q", accErrorUnknown, idx, args[0])
 		return
 	}
 	cmdOk = true
@@ -866,63 +867,106 @@ func (s *server) readRequest(p *textproto.Conn) (*request, error) {
 	return &request{typ: simple, args: args}, nil
 }
 
-type idleRequest struct {
-	endTokenc  chan uint   // for token used to end event broadcast
-	eventc     chan string // for subsystem name
-	subsystems []string    // subsystems to listen for changes
+// idleClient is the idle state of a connection. Like MPD, it collects the subsystems changed since its last idle
+// response, so that changes made while the client isn't idling get reported by its next idle
+type idleClient struct {
+	mu      sync.Mutex
+	pending map[string]bool // Subsystems changed since the last idle response
+	changed chan struct{}   // Signalled when pending gets a new subsystem
 }
 
-// emit reports a change in the subsystem name to idling clients
+// take returns the pending subsystems among subsystems, in that order. If there are any, it clears all pending
+// subsystems, including those not asked for, as MPD does
+func (c *idleClient) take(subsystems []string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var names []string
+	for _, name := range subsystems {
+		if c.pending[name] {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 0 {
+		clear(c.pending)
+	}
+	return names
+}
+
+// addIdleClient registers the idle state of a new connection
+func (s *server) addIdleClient() *idleClient {
+	c := &idleClient{pending: map[string]bool{}, changed: make(chan struct{}, 1)}
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
+	s.idleClients[c] = struct{}{}
+	return c
+}
+
+// removeIdleClient unregisters the idle state of a closed connection
+func (s *server) removeIdleClient(c *idleClient) {
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
+	delete(s.idleClients, c)
+}
+
+// emit reports a change in the subsystem name to all connections. It never blocks
 func (s *server) emit(name string) {
-	select {
-	case s.idleEventc <- name:
-	case <-s.quit:
+	s.idleMu.Lock()
+	defer s.idleMu.Unlock()
+	for c := range s.idleClients {
+		c.mu.Lock()
+		c.pending[name] = true
+		c.mu.Unlock()
+		select {
+		case c.changed <- struct{}{}:
+		default:
+		}
 	}
 }
 
-// writeIdleResponse waits for a change in subsystems, or for the end of idle, signalled via endIdle. connDone is closed
-// once the client's connection is gone
-func (s *server) writeIdleResponse(p *textproto.Conn, id uint, endIdle, connDone chan struct{}, subsystems []string) {
+// writeIdleResponse waits for a change in subsystems (all if empty), or for the end of idle, signalled via endIdle.
+// All changes pending by then are reported in one response. connDone is closed once the client's connection is gone
+func (s *server) writeIdleResponse(
+	p *textproto.Conn, id uint, client *idleClient, endIdle, connDone chan struct{}, subsystems []string,
+) {
 	p.StartResponse(id)
 	defer p.EndResponse(id)
+	if len(subsystems) == 0 {
+		subsystems = knownSubsystems
+	}
 
-	req := &idleRequest{
-		endTokenc:  make(chan uint),
-		eventc:     make(chan string, 1),
-		subsystems: subsystems,
-	}
-	select {
-	case s.idleStartc <- req:
-	case <-s.quit:
-		return
-	}
-	token := <-req.endTokenc
-	defer func() {
-		select {
-		case s.idleEndc <- token:
-		case <-s.quit:
+	// Wait for changes, unless there are some already
+	names := client.take(subsystems)
+	if len(names) == 0 {
+		s.idlers.Add(1)
+		for len(names) == 0 {
+			select {
+			case <-client.changed:
+				names = client.take(subsystems)
+			case <-endIdle:
+				s.idlers.Add(-1)
+				printf(p, "OK")
+				return
+			case <-connDone:
+				s.idlers.Add(-1)
+				return
+			case <-s.quit:
+				s.idlers.Add(-1)
+				return
+			}
 		}
-	}()
-
-	s.idlers.Add(1)
-	select {
-	case name := <-req.eventc:
 		s.idlers.Add(-1)
+	}
+
+	for _, name := range names {
 		printf(p, "changed: %s", name)
-		printf(p, "OK")
-		// Wait for the next request, which ends idle
-		select {
-		case <-endIdle:
-		case <-connDone:
-		case <-s.quit:
-		}
+	}
+	printf(p, "OK")
+
+	// Wait for the next request, which ends idle
+	select {
 	case <-endIdle:
-		s.idlers.Add(-1)
-		printf(p, "OK")
 	case <-connDone:
-		s.idlers.Add(-1)
 	case <-s.quit:
-		s.idlers.Add(-1)
 	}
 }
 
@@ -935,70 +979,6 @@ var knownSubsystems = []string{
 	"mixer",
 	"output",
 	"options",
-}
-
-func indexID(v []uint, id uint) int {
-	for i, n := range v {
-		if id == n {
-			return i
-		}
-	}
-	return -1
-}
-
-func deleteID(v []uint, id uint) []uint {
-	i := indexID(v, id)
-	if i < 0 {
-		return v
-	}
-	copy(v[i:], v[i+1:])
-	return v[:len(v)-1]
-}
-
-func (s *server) broadcastIdleEvents() {
-	clientChans := make(map[uint]chan string)
-	subsys := make(map[string][]uint)
-	for _, name := range knownSubsystems {
-		subsys[name] = make([]uint, 0)
-	}
-	token := uint(0)
-	for {
-		select {
-		case req := <-s.idleStartc:
-			clientChans[token] = req.eventc
-			names := req.subsystems
-			if len(req.subsystems) == 0 {
-				names = knownSubsystems
-			}
-			for _, name := range names {
-				if _, ok := subsys[name]; !ok {
-					subsys[name] = make([]uint, 0)
-				}
-				subsys[name] = append(subsys[name], token)
-			}
-			req.endTokenc <- token
-			token++
-
-		case client := <-s.idleEndc:
-			delete(clientChans, client)
-			for name := range subsys {
-				subsys[name] = deleteID(subsys[name], client)
-			}
-
-		case name := <-s.idleEventc:
-			if clients, ok := subsys[name]; ok {
-				for _, c := range clients {
-					select {
-					case clientChans[c] <- name:
-					default:
-					}
-				}
-			}
-
-		case <-s.quit:
-			return
-		}
-	}
 }
 
 // Server is a fake MPD server listening on a local TCP port. It emulates a small library, the queue, playlists,
@@ -1091,7 +1071,6 @@ func (f *Server) listen(addr string) error {
 	f.mu.Lock()
 	f.addr, f.ln, f.srv, f.conns = ln.Addr().String(), ln, s, map[net.Conn]struct{}{}
 	f.mu.Unlock()
-	go s.broadcastIdleEvents()
 	go f.accept(ln, s)
 	return nil
 }
@@ -1211,6 +1190,10 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 		f.mu.Unlock()
 	}()
 
+	// Collect changes from the start: the client may expect them once it's got the greeting
+	idleClient := s.addIdleClient()
+	defer s.removeIdleClient(idleClient)
+
 	id := p.Next()
 	p.StartRequest(id)
 	p.EndRequest(id)
@@ -1271,7 +1254,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 
 		if req.typ == idle {
 			inIdle = true
-			go s.writeIdleResponse(p, id, endIdle, connDone, req.args[1:])
+			go s.writeIdleResponse(p, id, idleClient, endIdle, connDone, req.args[1:])
 			// writeIdleResponse does it's own StartResponse/EndResponse
 			continue
 		}
@@ -1284,8 +1267,8 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 		case noIdle:
 		case commandListOk:
 			ok := true
-			for _, args := range req.cmdList {
-				ok, closed = s.writeResponse(p, args, "list_OK")
+			for i, args := range req.cmdList {
+				ok, closed = s.writeResponse(p, args, "list_OK", i)
 				if closed || !ok {
 					break
 				}
@@ -1294,7 +1277,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 				printf(p, "OK")
 			}
 		case simple:
-			_, closed = s.writeResponse(p, req.args, "OK")
+			_, closed = s.writeResponse(p, req.args, "OK", 0)
 		}
 		s.mu.Unlock()
 		p.EndResponse(id)
