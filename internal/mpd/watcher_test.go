@@ -77,23 +77,14 @@ func TestWatcher(t *testing.T) {
 		return
 	}
 
+	// Only the watched subsystems are reported
 	srv := testServer(t)
-	w := localWatch(t, "player")
+	w := localWatch(t, "playlist")
 	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 
-	if err := c.Play(-1); err != nil { // player change
+	if err := c.Play(-1); err != nil { // player change, not watched
 		t.Fatalf("Client.Play failed: %s\n", err)
-	}
-	wantEvent(t, w, "player")
-
-	// Once Subsystems returns, the previous idle has ended: wait for the next one
-	waitIdle(t, srv, 1)
-	w.Subsystems("options", "playlist")
-	waitIdle(t, srv, 1)
-
-	if err := c.Stop(); err != nil { // player change, not watched anymore
-		t.Fatalf("Client.Stop failed: %s\n", err)
 	}
 	if err := c.Delete(5, -1); err != nil { // playlist change
 		t.Fatalf("Client.Delete failed: %s\n", err)
@@ -166,26 +157,6 @@ func TestWatcher_ServerKilled(t *testing.T) {
 		}
 	})
 	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
-}
-
-func TestWatcher_SubsystemsAfterServerKilled(t *testing.T) {
-	srv := mpdtest.New(t)
-	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer teardown(w, t)
-	waitIdle(t, srv, 1)
-	srv.Kill()
-	select {
-	case err := <-w.Error:
-		if err == nil {
-			t.Error("got nil error, want the connection error")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("no error reported after the server was killed")
-	}
-	within(t, time.Second, "Subsystems()", func() { w.Subsystems("player") })
 }
 
 func TestWatcher_StopsOnMPDError(t *testing.T) {

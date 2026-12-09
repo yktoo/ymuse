@@ -438,15 +438,6 @@ func (c *Client) idle(subsystems ...string) ([]string, error) {
 	return c.Command("idle %s", Quoted(strings.Join(subsystems, " "))).Strings("changed")
 }
 
-func (c *Client) noIdle() (err error) {
-	id, err := c.cmd("noidle")
-	if err == nil {
-		c.text.StartResponse(id)
-		c.text.EndResponse(id)
-	}
-	return
-}
-
 //
 // Playback control
 //
