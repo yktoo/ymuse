@@ -31,12 +31,21 @@ parts:
       - git
 
     override-pull: |
+      set -eu
       craftctl default
 
-      # Use version from git. Only the part named in adopt-info may set it; this part's source has no git repo though
-      version="$(git -c safe.directory="$CRAFT_PROJECT_DIR" -C "$CRAFT_PROJECT_DIR" describe --always --tags)"
+      # Use version from git. Only the part named in adopt-info may set it; this part's source has no git repo though.
+      # The ymuse part's build uses the same command
+      git_project() { git -c safe.directory="$CRAFT_PROJECT_DIR" -C "$CRAFT_PROJECT_DIR" "$@"; }
+      version="$(git_project describe --always --tags)"
       craftctl set version="$version"
-      craftctl set grade="$(echo "$version" | grep -q '-' && echo devel || echo stable)"
+
+      # Only a tagged commit is stable: a version without a dash may also be a bare commit hash, if there are no tags
+      if git_project describe --exact-match --tags >/dev/null 2>&1; then
+        craftctl set grade=stable
+      else
+        craftctl set grade=devel
+      fi
 
   ymuse:
     plugin: go
@@ -51,10 +60,18 @@ parts:
 
     override-build: |
       set -eu
+
+      # Take the version from the project's git repo, as the metadata part does. Separate assignments make the build
+      # fail if git does, whereas a failing $(...) inside the go build arguments would go unnoticed
+      git_project() { git -c safe.directory="$CRAFT_PROJECT_DIR" -C "$CRAFT_PROJECT_DIR" "$@"; }
+      version="$(git_project describe --always --tags)"
+      commit="$(git_project rev-parse HEAD)"
+      date="$(date --iso-8601=seconds)"
+
       go generate
       go build \
         -tags "glib_2_64" \
-        -ldflags "-s -w -X main.version=$(git describe --always --tags) -X main.commit=$(git rev-parse HEAD) -X main.date=$(date --iso-8601=seconds)" \
+        -ldflags "-s -w -X main.version=$version -X main.commit=$commit -X main.date=$date" \
         -o "${CRAFT_PART_INSTALL}"
 
   resources:
