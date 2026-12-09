@@ -338,3 +338,61 @@ func TestConnector_NoCallbacksAfterStop(t *testing.T) {
 		t.Errorf("Status() after Stop() = %v, want empty", status)
 	}
 }
+
+func TestConnector_WatcherRefused(t *testing.T) {
+	// MPD refuses idle, e.g. because its permissions lack "read": the connector must stay connected, report the error
+	// and not retry until it reconnects
+	f := mpdtest.New(t, mpdtest.Forbid("idle"))
+	var statusChanges atomic.Int32
+	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c.watcherRetry, c.watcherMaxRetry = 10*time.Millisecond, 10*time.Millisecond
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+
+	waitFor(t, 3*time.Second, "watcher error", func() bool { return strings.Contains(c.Status()["error"], "permission") })
+	accepts := f.Accepts()
+	if connected, _ := c.ConnectStatus(); !connected {
+		t.Fatal("not connected")
+	}
+
+	// The error persists across heartbeats, and the watcher isn't retried
+	time.Sleep(1500 * time.Millisecond)
+	if status := c.Status(); !strings.Contains(status["error"], "permission") || status["state"] == "" {
+		t.Errorf("Status() = %v, want the player state and the watcher error", status)
+	}
+	if n := f.Accepts() - accepts; n > 0 {
+		t.Errorf("watcher retried %d times, want none", n)
+	}
+	if n := statusChanges.Load(); n != 3 {
+		t.Errorf("got %d status changes, want 3: connecting, connected and the watcher error", n)
+	}
+
+	// A new connection gets a new attempt, and the error is cleared until it fails too
+	_, gen := c.connection()
+	f.Kill()
+	waitFor(t, 3*time.Second, "connection loss", func() bool { return !strings.Contains(c.Status()["error"], "permission") })
+	f.Restart(t)
+	waitFor(t, 5*time.Second, "reconnection", func() bool { connected, g := c.connection(); return connected && g != gen })
+	waitFor(t, 3*time.Second, "watcher error", func() bool { return strings.Contains(c.Status()["error"], "permission") })
+}
+
+func TestConnector_WatcherBackoff(t *testing.T) {
+	// MPD has no room for the watcher's connection: retries must back off
+	f := mpdtest.New(t, mpdtest.MaxConnections(1))
+	c := newTestConnector()
+	c.watcherRetry, c.watcherMaxRetry = 10*time.Millisecond, 80*time.Millisecond
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+
+	// Delays of 10, 20, 40, 80, 80… ms allow about 13 attempts in a second; without backoff there'd be about 100
+	accepts := f.Accepts()
+	time.Sleep(time.Second)
+	n := f.Accepts() - accepts
+	if n < 5 || n > 25 {
+		t.Errorf("watcher attempted %d connections in 1s, want 5 to 25", n)
+	}
+	if connected, _ := c.ConnectStatus(); !connected {
+		t.Error("not connected")
+	}
+}

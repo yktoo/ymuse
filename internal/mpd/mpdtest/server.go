@@ -985,9 +985,11 @@ var knownSubsystems = []string{
 // stickers, outputs and idle, and allows to simulate failures: a server that never responds (Silent), a server that
 // stops responding (Stall) and a server that dies (Kill).
 type Server struct {
-	silent     bool          // Whether to accept connections without ever responding
-	password   string        // Password required to run commands, if any
-	writeDelay time.Duration // Delay before each write to a client
+	silent     bool            // Whether to accept connections without ever responding
+	password   string          // Password required to run commands, if any
+	writeDelay time.Duration   // Delay before each write to a client
+	maxConns   int             // Maximum number of open connections, 0 if unlimited
+	forbidden  map[string]bool // Commands refused for lack of permission, even after authentication
 
 	mu      sync.Mutex
 	addr    string                // Address the server is listening on
@@ -995,6 +997,7 @@ type Server struct {
 	srv     *server               // State of the current run
 	conns   map[net.Conn]struct{} // Open connections
 	stalled chan struct{}         // Closed when the server isn't stalled anymore; nil if not stalled
+	accepts int                   // Number of connections accepted, including refused ones
 }
 
 // Option configures a Server.
@@ -1008,6 +1011,25 @@ func Silent() Option {
 // Password makes the server require authentication with password before running commands.
 func Password(password string) Option {
 	return func(f *Server) { f.password = password }
+}
+
+// MaxConnections makes the server close any connection beyond n open ones right away, without a greeting, as MPD does
+// once max_connections is reached.
+func MaxConnections(n int) Option {
+	return func(f *Server) { f.maxConns = n }
+}
+
+// Forbid makes the server refuse the given commands for lack of permission, as MPD does when its permissions for the
+// client don't include them.
+func Forbid(commands ...string) Option {
+	return func(f *Server) {
+		if f.forbidden == nil {
+			f.forbidden = map[string]bool{}
+		}
+		for _, cmd := range commands {
+			f.forbidden[cmd] = true
+		}
+	}
 }
 
 // WriteDelay makes the server pause for d before every write to a client, which normally happens once per response
@@ -1088,6 +1110,13 @@ func (f *Server) accept(ln net.Listener, s *server) {
 			_ = conn.Close()
 			return
 		}
+		f.accepts++
+		if f.maxConns > 0 && len(f.conns) >= f.maxConns {
+			// Too many connections
+			f.mu.Unlock()
+			_ = conn.Close()
+			continue
+		}
 		f.conns[conn] = struct{}{}
 		f.mu.Unlock()
 		if !f.silent {
@@ -1117,6 +1146,14 @@ func (f *Server) Restart(t testing.TB) {
 	if err := f.listen(f.Addr()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Accepts returns the number of connections the server has accepted, including those it closed right away for
+// exceeding MaxConnections.
+func (f *Server) Accepts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.accepts
 }
 
 // IdleCount returns the number of connections waiting in idle.
@@ -1245,7 +1282,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 			p.EndResponse(id)
 			continue
 		}
-		if !authenticated && req.typ != noIdle && cmdName != "close" {
+		if (!authenticated || f.forbidden[cmdName]) && req.typ != noIdle && cmdName != "close" {
 			p.StartResponse(id)
 			printf(p, "ACK [4@0] {%s} you don't have permission for \"%s\"", cmdName, cmdName)
 			p.EndResponse(id)
