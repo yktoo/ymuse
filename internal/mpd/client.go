@@ -332,6 +332,23 @@ func (c *Client) readAttrs(terminator string) (attrs Attrs, err error) {
 	return
 }
 
+// maxBinarySize is the largest binary response (and size of the whole binary object) accepted from MPD. It guards
+// against allocating an absurd amount of memory because of a corrupted or malicious response; real pictures are much
+// smaller.
+const maxBinarySize = 64 << 20
+
+// parseBinarySize parses the value of a binary response's size or length attribute named key.
+func (c *Client) parseBinarySize(key, value string) (int, error) {
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, c.protocolError(fmt.Sprintf("failed to parse %s: %v", key, err))
+	}
+	if n < 0 || n > maxBinarySize {
+		return 0, c.protocolError(fmt.Sprintf("%s out of range: %d", key, n))
+	}
+	return n, nil
+}
+
 func (c *Client) readBinary() ([]byte, int, error) {
 	size := -1
 	for {
@@ -342,15 +359,15 @@ func (c *Client) readBinary() ([]byte, int, error) {
 
 		// Check for the size key
 		case strings.HasPrefix(line, "size: "):
-			if size, err = strconv.Atoi(line[6:]); err != nil {
-				return nil, 0, c.protocolError("failed to parse size: " + err.Error())
+			if size, err = c.parseBinarySize("size", line[6:]); err != nil {
+				return nil, 0, err
 			}
 
 		// Check for the binary key
 		case strings.HasPrefix(line, "binary: "):
-			length := -1
-			if length, err = strconv.Atoi(line[8:]); err != nil {
-				return nil, 0, c.protocolError("failed to parse binary: " + err.Error())
+			length, err := c.parseBinarySize("binary", line[8:])
+			if err != nil {
+				return nil, 0, err
 			}
 
 			// If no size is given, assume it's equal to the provided data's length

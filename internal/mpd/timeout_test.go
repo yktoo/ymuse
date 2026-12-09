@@ -7,6 +7,7 @@ package mpd
 import (
 	"context"
 	"errors"
+	"net/textproto"
 	"testing"
 	"time"
 
@@ -380,4 +381,24 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 		for range w.Error {
 		}
 	})
+}
+
+func TestClient_ReadPictureMalformedLength(t *testing.T) {
+	for _, uri := range []string{"/file/with/negative-length", "/file/with/huge-length", "/file/with/negative-size"} {
+		t.Run(uri, func(t *testing.T) {
+			c := localDial(t)
+			defer teardown(c, t)
+
+			// The response can't be trusted: it must fail the connection instead of panicking or allocating the
+			// announced amount of memory
+			data, err := c.ReadPicture(uri)
+			var protoErr textproto.ProtocolError
+			if !errors.As(err, &protoErr) || data != nil {
+				t.Errorf("ReadPicture() = %v, %v, want no data and a protocol error", data, err)
+			}
+			if c.Err() == nil {
+				t.Error("Err() after ReadPicture() = nil, want the connection failed")
+			}
+		})
+	}
 }

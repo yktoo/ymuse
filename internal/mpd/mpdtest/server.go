@@ -680,6 +680,16 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			writeBinaryChunk(p, s.artwork, offset, 3)
 		case "/file/without-picture":
 			// MPD responds with a bare OK if there's no picture
+		case "/file/with/negative-length":
+			// Malformed responses, which the client must reject without reading any further
+			printf(p, "size: 5")
+			printf(p, "binary: -1")
+		case "/file/with/huge-length":
+			printf(p, "size: 5")
+			printf(p, "binary: 9223372036854775807")
+		case "/file/with/negative-size":
+			printf(p, "size: -5")
+			printf(p, "binary: 5")
 		default:
 			ack("no artwork found")
 			return
