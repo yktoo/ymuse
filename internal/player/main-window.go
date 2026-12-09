@@ -305,45 +305,34 @@ func (w *MainWindow) isSystemDarkMode() bool {
 }
 
 func (w *MainWindow) onConnectorStatusChange() {
-	// Ignore when not mapped
-	if w.mapped {
-		glib.IdleAdd(w.updateAll)
-	}
+	w.whenMapped(w.updateAll)
 }
 
 func (w *MainWindow) onConnectorHeartbeat() {
-	// Ignore when not mapped
-	if w.mapped {
-		glib.IdleAdd(w.updatePlayerSeekBar)
-	}
+	w.whenMapped(w.updatePlayerSeekBar)
 }
 
 func (w *MainWindow) onConnectorSubsystemChange(subsystem string) {
 	log.Debugf("onSubsystemChange(%v)", subsystem)
-	// Ignore when not mapped
-	if !w.mapped {
-		return
-	}
-
-	switch subsystem {
-	case "database", "update":
-		glib.IdleAdd(w.updateLibrary)
-	case "mixer":
-		glib.IdleAdd(w.updateVolume)
-	case "options":
-		glib.IdleAdd(w.updateOptions)
-	case "player":
-		glib.IdleAdd(w.updatePlayer)
-	case "playlist":
-		glib.IdleAdd(func() {
+	w.whenMapped(func() {
+		switch subsystem {
+		case "database", "update":
+			w.updateLibrary()
+		case "mixer":
+			w.updateVolume()
+		case "options":
+			w.updateOptions()
+		case "player":
+			w.updatePlayer()
+		case "playlist":
 			w.updateQueue()
 			w.updatePlayer()
-		})
-	case "stored_playlist":
-		if _, ok := w.libPath.Last().(*PlaylistsLibElement); ok {
-			glib.IdleAdd(w.updateLibrary)
+		case "stored_playlist":
+			if _, ok := w.libPath.Last().(*PlaylistsLibElement); ok {
+				w.updateLibrary()
+			}
 		}
-	}
+	})
 }
 
 func (w *MainWindow) onMap() {
@@ -2887,4 +2876,14 @@ func (w *MainWindow) watchThemeChanges() {
 			}
 		}()
 	}
+}
+
+// whenMapped runs fn on the GTK main loop, unless the window isn't mapped by then. Connector callbacks come from its
+// goroutines, so they must not touch the window themselves, not even w.mapped
+func (w *MainWindow) whenMapped(fn func()) {
+	glib.IdleAdd(func() {
+		if w.mapped {
+			fn()
+		}
+	})
 }

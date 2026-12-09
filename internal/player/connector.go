@@ -49,6 +49,41 @@ type session struct {
 	chWatcherSync chan struct{} // Signals the watcher to match the connection state, see syncWatcher()
 }
 
+// dialer returns an MPD dialer for the session
+func (s *session) dialer() mpd.Dialer {
+	return mpd.Dialer{Password: s.password, Timeout: s.commandTimeout}
+}
+
+// notify calls the callback fn, unless session s has been stopped: Stop() reports the final state itself. The session
+// may still be stopped right after the check, so a callback can come late, but only just
+func (s *session) notify(fn func()) {
+	if s.ctx.Err() == nil {
+		fn()
+	}
+}
+
+// syncWatcher signals the watcher to (re)start or stop, so that it matches the current connection. Signals coalesce and
+// never block: the watcher reads the connection state when it handles one, so it only needs to know that the state may
+// have changed, not how
+func (s *session) syncWatcher() {
+	select {
+	case s.chWatcherSync <- struct{}{}:
+	default:
+	}
+}
+
+// withConnectTimeout calls fn with a context that expires after the session's connect timeout or once the session is
+// stopped. A connect timeout is reported as an error mentioning it
+func (s *session) withConnectTimeout[T any](fn func(ctx context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(s.ctx, s.connectTimeout)
+	defer cancel()
+	v, err := fn(ctx)
+	if errors.Is(err, context.DeadlineExceeded) && s.ctx.Err() == nil {
+		err = fmt.Errorf("connection timed out after %v", s.connectTimeout)
+	}
+	return v, err
+}
+
 // Connector encapsulates functionality for connecting to MPD and watch for its changes
 type Connector struct {
 	mpdClient           *mpd.Client // MPD client instance
@@ -151,7 +186,7 @@ func (c *Connector) Stop() {
 	c.mpdClientMutex.Unlock()
 
 	// Reset the status
-	c.setStatus(mpd.Attrs{})
+	c.resetStatus()
 
 	// Notify the callback
 	c.onStatusChange()
@@ -203,26 +238,26 @@ func (c *Connector) connection() (bool, uint64) {
 	return c.mpdClient != nil, c.mpdClientGen
 }
 
-// setStatus sets the current MPD status, thread-safely
-func (c *Connector) setStatus(attrs mpd.Attrs) {
+// resetStatus clears the MPD status
+func (c *Connector) resetStatus() {
 	c.mpdStatusMutex.Lock()
 	defer c.mpdStatusMutex.Unlock()
-	c.mpdStatus = attrs
+	c.mpdStatus = mpd.Attrs{}
+}
+
+// setStatus sets the MPD status found by session s, unless the session has been stopped. Stop() cancels the session
+// before it resets the status, so checking under the mutex makes sure a late update can't overwrite the reset
+func (c *Connector) setStatus(s *session, attrs mpd.Attrs) {
+	c.mpdStatusMutex.Lock()
+	defer c.mpdStatusMutex.Unlock()
+	if s.ctx.Err() == nil {
+		c.mpdStatus = attrs
+	}
 }
 
 // startConnecting signals the connector to initiate connection process
 func (c *Connector) startConnecting(s *session) {
 	sendAsync(s.ctx, s.chConnect, true)
-}
-
-// syncWatcher signals the watcher to (re)start or stop, so that it matches the current connection. Signals coalesce and
-// never block: the watcher reads the connection state when it handles one, so it only needs to know that the state may
-// have changed, not how
-func (s *session) syncWatcher() {
-	select {
-	case s.chWatcherSync <- struct{}{}:
-	default:
-	}
 }
 
 // sendAsync sends v to ch in the background, giving up once ctx is cancelled
@@ -233,23 +268,6 @@ func sendAsync[T any](ctx context.Context, ch chan<- T, v T) {
 		case <-ctx.Done():
 		}
 	}()
-}
-
-// dialer returns an MPD dialer for the session
-func (s *session) dialer() mpd.Dialer {
-	return mpd.Dialer{Password: s.password, Timeout: s.commandTimeout}
-}
-
-// withConnectTimeout calls fn with a context that expires after the session's connect timeout or once the session is
-// stopped. A connect timeout is reported as an error mentioning it
-func withConnectTimeout[T any](s *session, fn func(ctx context.Context) (T, error)) (T, error) {
-	ctx, cancel := context.WithTimeout(s.ctx, s.connectTimeout)
-	defer cancel()
-	v, err := fn(ctx)
-	if errors.Is(err, context.DeadlineExceeded) && s.ctx.Err() == nil {
-		err = fmt.Errorf("connection timed out after %v", s.connectTimeout)
-	}
-	return v, err
 }
 
 // connect maintains MPD connection and invokes callbacks until the session is stopped
@@ -280,7 +298,7 @@ func (c *Connector) dial(s *session) (*mpd.Client, mpd.Attrs, error) {
 		client *mpd.Client
 		status mpd.Attrs
 	}
-	r, err := withConnectTimeout(s, func(ctx context.Context) (result, error) {
+	r, err := s.withConnectTimeout(func(ctx context.Context) (result, error) {
 		client, err := s.dialer().Dial(ctx, s.network, s.address)
 		if err != nil {
 			return result{}, fmt.Errorf("failed to Dial: %w", err)
@@ -322,7 +340,7 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 		c.mpdClientMutex.Unlock()
 
 		// Notify the callback we're about to connect
-		c.onStatusChange()
+		s.notify(c.onStatusChange)
 
 		// Try to connect
 		log.Debugf("Connecting to MPD (network=%v, address=%v)", s.network, s.address)
@@ -412,11 +430,11 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 	}
 
 	// Store the (updated) status
-	c.setStatus(status)
+	c.setStatus(s, status)
 
 	// Notify the status callback on status change
 	if wasConnected != connected || connectFailed {
-		c.onStatusChange()
+		s.notify(c.onStatusChange)
 	}
 
 	if heartbeat {
@@ -426,7 +444,7 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 		}
 
 		// Notify the heartbeat callback
-		c.onHeartbeat()
+		s.notify(c.onHeartbeat)
 	}
 }
 
@@ -487,7 +505,7 @@ func (c *Connector) watch(s *session) {
 			}
 
 			log.Debug("Start watcher")
-			watcher, err := withConnectTimeout(s, func(ctx context.Context) (*mpd.Watcher, error) {
+			watcher, err := s.withConnectTimeout(func(ctx context.Context) (*mpd.Watcher, error) {
 				return s.dialer().Watch(ctx, s.network, s.address)
 			})
 
@@ -534,10 +552,10 @@ func (c *Connector) watch(s *session) {
 			})
 
 			// Update the MPD's status
-			c.setStatus(status)
+			c.setStatus(s, status)
 
 			// Notify the callback
-			c.onSubsystemChange(subsystem)
+			s.notify(func() { c.onSubsystemChange(subsystem) })
 
 		// Watcher's error. Close the watcher and retry later, as the connection may be unusable. If it's lost for good,
 		// the heartbeat will stop the watcher

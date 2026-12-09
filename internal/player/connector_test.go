@@ -300,3 +300,41 @@ func TestConnector_ReconnectWhileWatcherBusy(t *testing.T) {
 	f.Notify("mixer")
 	waitFor(t, 3*time.Second, "subsystem change", func() bool { return rec.count() > 0 })
 }
+
+func TestConnector_NoCallbacksAfterStop(t *testing.T) {
+	f := mpdtest.New(t)
+
+	// The first heartbeat callback blocks until released, so that the connector is stopped while it's busy
+	var stopped atomic.Bool
+	var late atomic.Int32
+	inHeartbeat, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	callback := func() {
+		if stopped.Load() {
+			late.Add(1)
+		}
+	}
+	c := NewConnector(callback, func() {
+		callback()
+		once.Do(func() {
+			close(inHeartbeat)
+			<-release
+		})
+	}, func(string) { callback() })
+	c.Start("tcp", f.Addr(), "", true)
+	<-inHeartbeat
+
+	// Stop reports the final status itself; nothing may come after it. Let the heartbeat ticker fire meanwhile, so the
+	// old goroutine has a tick to handle once released
+	c.Stop()
+	stopped.Store(true)
+	time.Sleep(1100 * time.Millisecond)
+	close(release)
+	time.Sleep(1500 * time.Millisecond)
+	if n := late.Load(); n > 0 {
+		t.Errorf("got %d callbacks after Stop()", n)
+	}
+	if status := c.Status(); len(status) > 0 {
+		t.Errorf("Status() after Stop() = %v, want empty", status)
+	}
+}
