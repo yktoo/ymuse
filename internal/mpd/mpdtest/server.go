@@ -1015,8 +1015,8 @@ type Server struct {
 
 	mu      sync.Mutex
 	addr    string                // Address the server is listening on
-	ln      net.Listener          // Listener; nil when killed
-	srv     *server               // State of the current run
+	ln      net.Listener          // Listener, open until Close, so the port stays the server's across Kill and Restart
+	srv     *server               // State of the current run; nil when killed or closed
 	conns   map[net.Conn]struct{} // Open connections
 	stalled chan struct{}         // Closed when the server isn't stalled anymore; nil if not stalled
 	accepts int                   // Number of connections accepted, including refused ones
@@ -1078,19 +1078,23 @@ func New(t testing.TB, opts ...Option) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(f.Kill)
+	t.Cleanup(f.Close)
 	return f
 }
 
-// Start starts a fake MPD server on a random local TCP port. The caller must Kill it when done.
+// Start starts a fake MPD server on a random local TCP port. The caller must Close it when done.
 func Start(opts ...Option) (*Server, error) {
 	f := &Server{}
 	for _, opt := range opts {
 		opt(f)
 	}
-	if err := f.listen("127.0.0.1:0"); err != nil {
-		return nil, err
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("mpdtest: listen failed: %w", err)
 	}
+	f.addr, f.ln = ln.Addr().String(), ln
+	f.run()
+	go f.accept(ln)
 	return f, nil
 }
 
@@ -1106,31 +1110,26 @@ func (f *Server) Addr() string {
 	return f.addr
 }
 
-func (f *Server) listen(addr string) error {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("mpdtest: listen failed: %w", err)
-	}
-	s := newServer()
+// run starts a new run of the server, with a fresh state
+func (f *Server) run() {
 	f.mu.Lock()
-	f.addr, f.ln, f.srv, f.conns = ln.Addr().String(), ln, s, map[net.Conn]struct{}{}
-	f.mu.Unlock()
-	go f.accept(ln, s)
-	return nil
+	defer f.mu.Unlock()
+	f.srv, f.conns = newServer(), map[net.Conn]struct{}{}
 }
 
-func (f *Server) accept(ln net.Listener, s *server) {
+func (f *Server) accept(ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			return
 		}
 		f.mu.Lock()
-		if f.srv != s {
-			// Killed meanwhile
+		s := f.srv
+		if s == nil {
+			// Killed: drop the connection
 			f.mu.Unlock()
 			_ = conn.Close()
-			return
+			continue
 		}
 		f.accepts++
 		if f.maxConns > 0 && len(f.conns) >= f.maxConns {
@@ -1147,26 +1146,45 @@ func (f *Server) accept(ln net.Listener, s *server) {
 	}
 }
 
-// Kill simulates MPD dying: the server stops listening and drops all connections. Its state gets lost.
+// Kill simulates MPD dying: the server drops all connections, and its state gets lost. Until Restart, it closes new
+// connections right away, so clients get EOF instead of a refused connection. Keeping the port open means no other
+// process can take it meanwhile.
 func (f *Server) Kill() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.ln == nil {
+	if f.srv == nil {
 		return
 	}
-	_ = f.ln.Close()
 	close(f.srv.quit)
 	for conn := range f.conns {
 		_ = conn.Close()
 	}
-	f.ln, f.srv, f.conns = nil, nil, nil
+	f.srv, f.conns = nil, nil
 }
 
 // Restart brings a killed server back on the same address, with a fresh state.
 func (f *Server) Restart(t testing.TB) {
 	t.Helper()
-	if err := f.listen(f.Addr()); err != nil {
-		t.Fatal(err)
+	f.mu.Lock()
+	alive, closed := f.srv != nil, f.ln == nil
+	f.mu.Unlock()
+	switch {
+	case closed:
+		t.Fatal("mpdtest: Restart after Close")
+	case alive:
+		t.Fatal("mpdtest: Restart without Kill")
+	}
+	f.run()
+}
+
+// Close kills the server and stops listening.
+func (f *Server) Close() {
+	f.Kill()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ln != nil {
+		_ = f.ln.Close()
+		f.ln = nil
 	}
 }
 

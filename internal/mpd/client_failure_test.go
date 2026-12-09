@@ -46,10 +46,12 @@ func TestClient_Timeout(t *testing.T) {
 }
 
 func TestClient_SlowResponseWithinTimeout(t *testing.T) {
-	// The server pauses before every line, and the whole response takes much longer than the timeout
-	const delay = 5 * time.Millisecond
+	// The server pauses before every line, and the whole response (101 lines) takes much longer than the timeout. The
+	// timeout is 20 times the delay, so that a stall on a loaded machine doesn't make it expire
+	const delay = 10 * time.Millisecond
+	const timeout = 20 * delay
 	srv := mpdtest.New(t, mpdtest.WriteDelay(delay))
-	c, err := Dialer{Timeout: 10 * delay}.Dial(context.Background(), srv.Network(), srv.Addr())
+	c, err := Dialer{Timeout: timeout}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +62,7 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetFiles() failed: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed < 20*delay {
+	if elapsed := time.Since(start); elapsed < 2*timeout {
 		t.Fatalf("GetFiles() took %v, the test needs it to exceed the timeout", elapsed)
 	}
 	if len(files) != 100 {
