@@ -116,11 +116,9 @@ func TestConnector_StopWhileConnectingToUnresponsiveServer(t *testing.T) {
 }
 
 func TestConnector_ConnectTimeout(t *testing.T) {
-	defer func(d time.Duration) { mpdConnectTimeout = d }(mpdConnectTimeout)
-	mpdConnectTimeout = 200 * time.Millisecond
-
 	f := mpdtest.New(t, mpdtest.Silent())
 	c := newTestConnector()
+	c.connectTimeout = 200 * time.Millisecond
 	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 
@@ -206,11 +204,9 @@ func TestConnector_RestartAfterConnectionLost(t *testing.T) {
 }
 
 func TestConnector_StalledMPD(t *testing.T) {
-	defer func(d time.Duration) { mpdCommandTimeout = d }(mpdCommandTimeout)
-	mpdCommandTimeout = 200 * time.Millisecond
-
 	f := mpdtest.New(t)
 	c := newTestConnector()
+	c.commandTimeout = 200 * time.Millisecond
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
@@ -241,13 +237,11 @@ func TestConnector_StalledMPD(t *testing.T) {
 }
 
 func TestConnector_ConnectTimeoutAfterGreeting(t *testing.T) {
-	defer func(d time.Duration) { mpdConnectTimeout = d }(mpdConnectTimeout)
-	mpdConnectTimeout = 200 * time.Millisecond
-
 	// MPD greets, but never responds to commands: the connect timeout must cover the status request too
 	f := mpdtest.New(t)
 	f.Stall()
 	c := newTestConnector()
+	c.connectTimeout = 200 * time.Millisecond
 	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 
@@ -265,8 +259,8 @@ func TestConnector_StopWhileRequestStalled(t *testing.T) {
 	c.Start("tcp", f.Addr(), "", true)
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 
-	// A request to the stalled MPD holds the client lock until it times out (mpdCommandTimeout is long): Stop() must not
-	// wait for it
+	// A request to the stalled MPD holds the client lock until it times out (the default command timeout is long):
+	// Stop() must not wait for it
 	f.Stall()
 	// The request fails once Stop() aborts it, which is expected
 	go c.IfConnected(func(client *mpd.Client) { _, _ = client.Status() })

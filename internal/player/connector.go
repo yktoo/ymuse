@@ -27,20 +27,23 @@ import (
 	"github.com/yktoo/ymuse/internal/mpd"
 )
 
-// mpdConnectTimeout is the maximum time allowed for establishing a connection to MPD
-var mpdConnectTimeout = 5 * time.Second
+// mpdConnectTimeout is the default maximum time allowed for establishing a connection to MPD
+const mpdConnectTimeout = 5 * time.Second
 
-// mpdCommandTimeout is the maximum time MPD may stay silent while a command is executed, before the connection is
-// considered lost. It's generous, as MPD may need to wait for slow storage (e.g. a spun-down disk or a network share)
-var mpdCommandTimeout = 30 * time.Second
+// mpdCommandTimeout is the default maximum time MPD may stay silent while a command is executed, before the
+// connection is considered lost. It's generous, as MPD may need to wait for slow storage (e.g. a spun-down disk or a
+// network share)
+const mpdCommandTimeout = 30 * time.Second
 
 // session holds the parameters of one connector run, from Start() to Stop()
 type session struct {
-	ctx           context.Context // Context cancelled by Stop()
-	network       string          // MPD network
-	address       string          // MPD address
-	password      string          // MPD password
-	stayConnected bool            // Whether a connection is supposed to be kept alive
+	ctx            context.Context // Context cancelled by Stop()
+	network        string          // MPD network
+	address        string          // MPD address
+	password       string          // MPD password
+	stayConnected  bool            // Whether a connection is supposed to be kept alive
+	connectTimeout time.Duration   // Copy of Connector.connectTimeout
+	commandTimeout time.Duration   // Copy of Connector.commandTimeout
 
 	chConnect     chan bool     // Connector's connect channel
 	chWatcherSync chan struct{} // Signals the watcher to match the connection state, see syncWatcher()
@@ -62,6 +65,11 @@ type Connector struct {
 
 	cancel context.CancelFunc // Cancels the context of the running connector and watcher goroutines, nil if not started
 
+	// Timeouts for the next Start(): see mpdConnectTimeout and mpdCommandTimeout. Each session gets a copy, so that
+	// changing them doesn't affect the goroutines of a previous session that haven't quit yet
+	connectTimeout time.Duration
+	commandTimeout time.Duration
+
 	onStatusChange    func()                 // Callback for connection status change notifications
 	onHeartbeat       func()                 // Callback for periodic message notifications
 	onSubsystemChange func(subsystem string) // Callback for subsystem change notifications
@@ -71,6 +79,8 @@ type Connector struct {
 func NewConnector(onStatusChange func(), onHeartbeat func(), onSubsystemChange func(subsystem string)) *Connector {
 	return &Connector{
 		mpdStatus:         mpd.Attrs{},
+		connectTimeout:    mpdConnectTimeout,
+		commandTimeout:    mpdCommandTimeout,
 		onStatusChange:    onStatusChange,
 		onHeartbeat:       onHeartbeat,
 		onSubsystemChange: onSubsystemChange,
@@ -86,12 +96,14 @@ func (c *Connector) Start(mpdNetwork, mpdAddress, mpdPassword string, stayConnec
 	// The goroutines run until the session's context is cancelled by Stop(). Each run gets its own session, so that
 	// goroutines of a previous run that haven't quit yet don't interfere
 	s := &session{
-		network:       mpdNetwork,
-		address:       mpdAddress,
-		password:      mpdPassword,
-		stayConnected: stayConnected,
-		chConnect:     make(chan bool),
-		chWatcherSync: make(chan struct{}, 1),
+		network:        mpdNetwork,
+		address:        mpdAddress,
+		password:       mpdPassword,
+		stayConnected:  stayConnected,
+		connectTimeout: c.connectTimeout,
+		commandTimeout: c.commandTimeout,
+		chConnect:      make(chan bool),
+		chWatcherSync:  make(chan struct{}, 1),
 	}
 	s.ctx, c.cancel = context.WithCancel(context.Background())
 
@@ -225,17 +237,17 @@ func sendAsync[T any](ctx context.Context, ch chan<- T, v T) {
 
 // dialer returns an MPD dialer for the session
 func (s *session) dialer() mpd.Dialer {
-	return mpd.Dialer{Password: s.password, Timeout: mpdCommandTimeout}
+	return mpd.Dialer{Password: s.password, Timeout: s.commandTimeout}
 }
 
-// withConnectTimeout calls fn with a context that expires after mpdConnectTimeout or once the session is stopped. A
-// connect timeout is reported as an error mentioning it
+// withConnectTimeout calls fn with a context that expires after the session's connect timeout or once the session is
+// stopped. A connect timeout is reported as an error mentioning it
 func withConnectTimeout[T any](s *session, fn func(ctx context.Context) (T, error)) (T, error) {
-	ctx, cancel := context.WithTimeout(s.ctx, mpdConnectTimeout)
+	ctx, cancel := context.WithTimeout(s.ctx, s.connectTimeout)
 	defer cancel()
 	v, err := fn(ctx)
 	if errors.Is(err, context.DeadlineExceeded) && s.ctx.Err() == nil {
-		err = fmt.Errorf("connection timed out after %v", mpdConnectTimeout)
+		err = fmt.Errorf("connection timed out after %v", s.connectTimeout)
 	}
 	return v, err
 }
