@@ -273,3 +273,36 @@ func TestConnector_StopWhileRequestStalled(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	within(t, time.Second, "Stop()", c.Stop)
 }
+
+func TestConnector_ReconnectWhileWatcherBusy(t *testing.T) {
+	f := mpdtest.New(t)
+
+	// The subsystem change callback blocks while busy is held, keeping the watch goroutine from handling signals
+	var busy sync.Mutex
+	rec := &subsystemRecorder{}
+	c := NewConnector(func() {}, func() {}, func(subsystem string) {
+		busy.Lock()
+		defer busy.Unlock()
+		rec.record(subsystem)
+	})
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+
+	// Lose the connection and reconnect while the watch goroutine is stuck in the callback, so that it only sees the
+	// connection loss and the reconnection afterwards
+	busy.Lock()
+	f.Notify("player")
+	_, gen := c.connection()
+	f.Kill()
+	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
+	f.Restart(t)
+	waitFor(t, 5*time.Second, "reconnection", func() bool { connected, g := c.connection(); return connected && g != gen })
+	busy.Unlock()
+
+	// The watcher must be back for the new connection
+	waitFor(t, 5*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+	rec.take()
+	f.Notify("mixer")
+	waitFor(t, 3*time.Second, "subsystem change", func() bool { return rec.count() > 0 })
+}

@@ -42,15 +42,15 @@ type session struct {
 	password      string          // MPD password
 	stayConnected bool            // Whether a connection is supposed to be kept alive
 
-	chConnect        chan bool // Connector's connect channel
-	chWatcherStart   chan bool // Watcher's start channel
-	chWatcherSuspend chan bool // Watcher's suspend channel
+	chConnect     chan bool     // Connector's connect channel
+	chWatcherSync chan struct{} // Signals the watcher to match the connection state, see syncWatcher()
 }
 
 // Connector encapsulates functionality for connecting to MPD and watch for its changes
 type Connector struct {
 	mpdClient           *mpd.Client // MPD client instance
 	mpdClientConnecting bool        // Whether MPD connection is being established
+	mpdClientGen        uint64      // Incremented with each new mpdClient, so the watcher can tell connections apart
 	mpdClientMutex      sync.RWMutex
 
 	// liveClient mirrors mpdClient, so that Stop() can abort it without the mutex, which may be held by a goroutine
@@ -86,13 +86,12 @@ func (c *Connector) Start(mpdNetwork, mpdAddress, mpdPassword string, stayConnec
 	// The goroutines run until the session's context is cancelled by Stop(). Each run gets its own session, so that
 	// goroutines of a previous run that haven't quit yet don't interfere
 	s := &session{
-		network:          mpdNetwork,
-		address:          mpdAddress,
-		password:         mpdPassword,
-		stayConnected:    stayConnected,
-		chConnect:        make(chan bool),
-		chWatcherStart:   make(chan bool),
-		chWatcherSuspend: make(chan bool),
+		network:       mpdNetwork,
+		address:       mpdAddress,
+		password:      mpdPassword,
+		stayConnected: stayConnected,
+		chConnect:     make(chan bool),
+		chWatcherSync: make(chan struct{}, 1),
 	}
 	s.ctx, c.cancel = context.WithCancel(context.Background())
 
@@ -185,6 +184,13 @@ func (c *Connector) ConnectStatus() (bool, bool) {
 	return c.mpdClient != nil, c.mpdClientConnecting
 }
 
+// connection returns whether there's a connection with MPD and, if so, its generation number
+func (c *Connector) connection() (bool, uint64) {
+	c.mpdClientMutex.RLock()
+	defer c.mpdClientMutex.RUnlock()
+	return c.mpdClient != nil, c.mpdClientGen
+}
+
 // setStatus sets the current MPD status, thread-safely
 func (c *Connector) setStatus(attrs mpd.Attrs) {
 	c.mpdStatusMutex.Lock()
@@ -195,6 +201,16 @@ func (c *Connector) setStatus(attrs mpd.Attrs) {
 // startConnecting signals the connector to initiate connection process
 func (c *Connector) startConnecting(s *session) {
 	sendAsync(s.ctx, s.chConnect, true)
+}
+
+// syncWatcher signals the watcher to (re)start or stop, so that it matches the current connection. Signals coalesce and
+// never block: the watcher reads the connection state when it handles one, so it only needs to know that the state may
+// have changed, not how
+func (s *session) syncWatcher() {
+	select {
+	case s.chWatcherSync <- struct{}{}:
+	default:
+	}
 }
 
 // sendAsync sends v to ch in the background, giving up once ctx is cancelled
@@ -255,7 +271,7 @@ func (c *Connector) dial(s *session) (*mpd.Client, mpd.Attrs, error) {
 	r, err := withConnectTimeout(s, func(ctx context.Context) (result, error) {
 		client, err := s.dialer().Dial(ctx, s.network, s.address)
 		if err != nil {
-			return result{}, fmt.Errorf("Dial() failed: %w", err)
+			return result{}, fmt.Errorf("failed to Dial: %w", err)
 		}
 
 		// The connect timeout and stopping the connector also apply to the status request
@@ -263,12 +279,12 @@ func (c *Connector) dial(s *session) (*mpd.Client, mpd.Attrs, error) {
 		status, err := client.Status()
 		if !stop() {
 			_ = client.Abort()
-			return result{}, fmt.Errorf("Status() after dial failed: %w", ctx.Err())
+			return result{}, fmt.Errorf("failed to obtain Status after dial: %w", ctx.Err())
 		}
 		if err != nil {
 			// Disconnect since we're not "fully connected"
 			errCheck(client.Close(), "dial(): Close() failed")
-			return result{}, fmt.Errorf("Status() after dial failed: %w", err)
+			return result{}, fmt.Errorf("failed to obtain Status after dial: %w", err)
 		}
 		return result{client, status}, nil
 	})
@@ -332,13 +348,14 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 		}
 		c.mpdClientConnecting = false
 		c.mpdClient = client
+		c.mpdClientGen++
 		c.liveClient.Store(client)
 		c.mpdClientMutex.Unlock()
 		connected = true
 		log.Info("Successfully connected to MPD")
 
 		// Start the watcher
-		sendAsync(s.ctx, s.chWatcherStart, true)
+		s.syncWatcher()
 
 	} else {
 		connected = false
@@ -348,7 +365,7 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 			if status, err = client.Status(); err == nil {
 				connected = true
 			} else {
-				err = fmt.Errorf("Status() failed: %v", err)
+				err = fmt.Errorf("failed to obtain Status: %v", err)
 			}
 		})
 
@@ -372,12 +389,13 @@ func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
 			_ = lostClient.Close()
 
 			// Suspend the watcher
-			sendAsync(s.ctx, s.chWatcherSuspend, true)
+			s.syncWatcher()
 		}
 	}
 
 	// On error, replace status with the error info
 	if errCheck(err, "Failed to connect to MPD") {
+		//goland:noinspection GoMaybeNil
 		status = mpd.Attrs{"error": err.Error()}
 	}
 
@@ -415,6 +433,7 @@ func (c *Connector) watch(s *session) {
 	var eventChannel chan string
 	var errorChannel chan error
 	var mpdWatcher *mpd.Watcher
+	var mpdWatcherGen uint64 // Generation of the connection mpdWatcher was started for
 
 	// stopWatcher kills the reconnection timer and closes the watcher connection, if any
 	stopWatcher := func() {
@@ -433,47 +452,52 @@ func (c *Connector) watch(s *session) {
 
 	// scheduleRewatch schedules a new attempt to watch MPD
 	scheduleRewatch := func() {
-		rewatchTimer = time.AfterFunc(mpdWatcherRetryDelay, func() {
-			sendAsync(s.ctx, s.chWatcherStart, true)
-		})
+		rewatchTimer = time.AfterFunc(mpdWatcherRetryDelay, s.syncWatcher)
 	}
 
 	for {
 		select {
-		// Request to watch
-		case <-s.chWatcherStart:
-			log.Debug("Start watcher")
+		// The connection may have changed: make the watcher match it. This compares states instead of acting on
+		// separate start and suspend signals, which could be handled in the wrong order
+		case <-s.chWatcherSync:
+			connected, gen := c.connection()
 
-			// Remove the timer
-			rewatchTimer = nil
-
-			// If no watcher yet and there's a connection (a delayed start request may arrive after suspend)
-			if connected, _ := c.ConnectStatus(); connected && mpdWatcher == nil {
-				watcher, err := withConnectTimeout(s, func(ctx context.Context) (*mpd.Watcher, error) {
-					return s.dialer().Watch(ctx, s.network, s.address)
-				})
-
-				// Quit if the connector has been stopped meanwhile
-				if s.ctx.Err() != nil {
-					if watcher != nil {
-						closeWatcher(watcher)
-					}
-					return
-				}
-
-				// Failed to connect
-				if err != nil {
-					log.Warning("Failed to watch MPD", err)
-					// Schedule a reconnection
-					scheduleRewatch()
-
-				} else {
-					// Connection succeeded
-					mpdWatcher = watcher
-					eventChannel = watcher.Event
-					errorChannel = watcher.Error
-				}
+			// A pending retry is superseded by this sync. Also drop the watcher if there's no connection, or it was
+			// started for an earlier one: it may be dead without knowing it
+			if !connected || mpdWatcher != nil && mpdWatcherGen != gen {
+				stopWatcher()
+			} else if rewatchTimer != nil {
+				rewatchTimer.Stop()
+				rewatchTimer = nil
 			}
+			if !connected || mpdWatcher != nil {
+				continue
+			}
+
+			log.Debug("Start watcher")
+			watcher, err := withConnectTimeout(s, func(ctx context.Context) (*mpd.Watcher, error) {
+				return s.dialer().Watch(ctx, s.network, s.address)
+			})
+
+			// Quit if the connector has been stopped meanwhile
+			if s.ctx.Err() != nil {
+				if watcher != nil {
+					closeWatcher(watcher)
+				}
+				return
+			}
+
+			// Failed to connect: schedule a retry
+			if err != nil {
+				log.Warning("Failed to watch MPD", err)
+				scheduleRewatch()
+				continue
+			}
+
+			// Connection succeeded. If the MPD connection has changed meanwhile, the sync signal is already pending
+			mpdWatcher, mpdWatcherGen = watcher, gen
+			eventChannel = watcher.Event
+			errorChannel = watcher.Error
 
 		// Watcher's event
 		case subsystem, ok := <-eventChannel:
@@ -504,7 +528,7 @@ func (c *Connector) watch(s *session) {
 			c.onSubsystemChange(subsystem)
 
 		// Watcher's error. Close the watcher and retry later, as the connection may be unusable. If it's lost for good,
-		// the heartbeat will suspend the watcher
+		// the heartbeat will stop the watcher
 		case err, ok := <-errorChannel:
 			if ok {
 				log.Warning("MPD watcher failed, restarting it:", err)
@@ -513,10 +537,6 @@ func (c *Connector) watch(s *session) {
 			}
 			stopWatcher()
 			scheduleRewatch()
-
-		// Request to suspend
-		case <-s.chWatcherSuspend:
-			stopWatcher()
 
 		// Request to quit
 		case <-s.ctx.Done():
