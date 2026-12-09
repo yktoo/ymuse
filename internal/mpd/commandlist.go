@@ -5,10 +5,10 @@
 package mpd
 
 import (
+	"cmp"
 	"container/list"
 	"errors"
 	"fmt"
-	"strconv"
 )
 
 type cmdType uint
@@ -389,7 +389,9 @@ func (cl *CommandList) End() error {
 	cl.client.text.StartResponse(endID)
 	defer cl.client.text.EndResponse(endID)
 
-	// Get the responses back and check for errors:
+	// Get the responses back and check for errors. An unexpected response content doesn't stop reading: the remaining
+	// responses must be consumed anyway, to keep the connection in sync
+	var respErr error
 	for e := cl.cmdQ.Front(); e != nil; e = e.Next() {
 		switch e.Value.(*command).typeOf {
 
@@ -412,9 +414,10 @@ func (cl *CommandList) End() error {
 			if aErr != nil {
 				return aErr
 			}
-			rid, ridErr := strconv.Atoi(a["Id"])
+			rid, ridErr := parseID(a)
 			if ridErr != nil {
-				return cl.client.fail(ridErr)
+				respErr = cmp.Or(respErr, ridErr)
+				continue
 			}
 			*(e.Value.(*command).promise.(*PromisedID)) = PromisedID(rid)
 
@@ -422,5 +425,8 @@ func (cl *CommandList) End() error {
 	}
 
 	// Finalize the command list with the last OK:
-	return cl.client.readOKLine("OK")
+	if err := cl.client.readOKLine("OK"); err != nil {
+		return err
+	}
+	return respErr
 }

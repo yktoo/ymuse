@@ -7,6 +7,7 @@ package mpd
 import (
 	"context"
 	"errors"
+	"net/textproto"
 	"testing"
 	"time"
 
@@ -177,5 +178,49 @@ func TestClient_CloseDuringCommandLists(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("command lists didn't stop after Close()")
+	}
+}
+
+func TestClient_UnexpectedResponseKeepsConnection(t *testing.T) {
+	tests := map[string]func(c *Client) error{
+		"Update with a bad job ID": func(c *Client) error { _, err := c.Update("bad-job-id"); return err },
+		"Update without job ID":    func(c *Client) error { _, err := c.Update("no-job-id"); return err },
+		"Rescan with a bad job ID": func(c *Client) error { _, err := c.Rescan("bad-job-id"); return err },
+		"AddID with a bad ID":      func(c *Client) error { _, err := c.AddID("song-with-bad-id", -1); return err },
+		"AddID without ID":         func(c *Client) error { _, err := c.AddID("song-without-id", -1); return err },
+		"command list with a bad ID": func(c *Client) error {
+			// The responses after the bad one must be read too
+			cl := c.BeginCommandList()
+			cl.AddID("song-with-bad-id", -1)
+			id := cl.AddID("song0001.ogg", -1)
+			st := cl.Status()
+			err := cl.End()
+			if v, e := id.Value(); e != nil || v < 0 {
+				t.Errorf("ID promise after the bad one = %v, %v, want an ID", v, e)
+			}
+			if a, e := st.Value(); e != nil || a["state"] == "" {
+				t.Errorf("Status promise after the bad ID = %v, %v, want a status", a, e)
+			}
+			return err
+		},
+	}
+	for name, fn := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := localDial(t)
+			defer teardown(c, t)
+
+			// The response was read in full: it's an error, but not one that breaks the connection
+			err := fn(c)
+			var protoErr textproto.ProtocolError
+			if err == nil || errors.As(err, &protoErr) {
+				t.Errorf("error = %v, want a non-protocol error", err)
+			}
+			if c.Err() != nil {
+				t.Fatalf("Err() = %v, want nil", c.Err())
+			}
+			if status, err := c.Status(); err != nil || status["state"] == "" {
+				t.Errorf("Status() afterwards = %v, %v, want a status", status, err)
+			}
+		})
 	}
 }

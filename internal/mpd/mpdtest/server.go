@@ -241,6 +241,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 	ackWithCode := func(code int, format string, a ...any) {
 		printf(p, "ACK [%d@0] {%s} %s", code, args[0], fmt.Sprintf(format, a...))
 	}
+cmd:
 	switch args[0] {
 	case "close":
 		closed = true
@@ -462,6 +463,14 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			ack("wrong number of arguments")
 			return
 		}
+		// Malformed responses, which the client must reject while staying in sync
+		switch args[1] {
+		case "song-with-bad-id":
+			printf(p, "Id: x")
+			break cmd
+		case "song-without-id":
+			break cmd
+		}
 		i, ok := s.index[args[1]]
 		if !ok {
 			ackWithCode(accErrorNoExist, "No such song")
@@ -622,7 +631,13 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			ack("too few arguments")
 			return
 		}
-		printf(p, "updating_db: 1")
+		switch args[1] {
+		case "bad-job-id": // Malformed responses, as above
+			printf(p, "updating_db: x")
+		case "no-job-id":
+		default:
+			printf(p, "updating_db: 1")
+		}
 	case "ping":
 	case "currentsong":
 		if s.currentPlaylist.Len() == 0 {

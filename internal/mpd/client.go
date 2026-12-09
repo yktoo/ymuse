@@ -108,7 +108,10 @@ func (c *Client) Version() string {
 	return c.version
 }
 
-// Err returns the error that made the connection unusable, or nil if it's still healthy.
+// Err returns the error that made the connection unusable, or nil if it's still healthy. It's the way to tell whether
+// a request's error has broken the connection: I/O errors and protocol errors (textproto.ProtocolError), which mean
+// the client has lost track of the responses, always do. MPD errors (Error) and responses that were read in full but
+// whose content is unexpected never do
 func (c *Client) Err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -131,6 +134,12 @@ func (c *Client) fail(err error) error {
 // protocolError fails the connection with a protocol error built from msg.
 func (c *Client) protocolError(msg string) error {
 	return c.fail(textproto.ProtocolError(msg))
+}
+
+// responseError returns an error about a response that was read in full, but whose content isn't as expected. Unlike a
+// protocol error, it leaves the connection usable, as the next response is where it's supposed to be.
+func responseError(format string, a ...any) error {
+	return fmt.Errorf("unexpected MPD response: "+format, a...)
 }
 
 // We are reimplemeting Cmd() and PrintfLine() from textproto here, because
@@ -656,11 +665,20 @@ func (c *Client) AddID(uri string, pos int) (int, error) {
 	if err != nil {
 		return -1, err
 	}
+	return parseID(attrs)
+}
+
+// parseID returns the song ID in the attributes of an addid response.
+func parseID(attrs Attrs) (int, error) {
 	tok, ok := attrs["Id"]
 	if !ok {
-		return -1, textproto.ProtocolError("addid did not return Id")
+		return -1, responseError("addid did not return Id")
 	}
-	return strconv.Atoi(tok)
+	id, err := strconv.Atoi(tok)
+	if err != nil {
+		return -1, responseError("invalid Id: %v", err)
+	}
+	return id, nil
 }
 
 // Clear clears the current playlist.
@@ -691,25 +709,7 @@ func (c *Client) GetFiles() ([]string, error) {
 //
 // The returned jobID identifies the update job, enqueued by MPD.
 func (c *Client) Update(uri string) (jobID int, err error) {
-	id, err := c.cmd("update %s", quote(uri))
-	if err != nil {
-		return
-	}
-	c.text.StartResponse(id)
-	defer c.text.EndResponse(id)
-
-	line, err := c.readLine()
-	if err != nil {
-		return
-	}
-	if !strings.HasPrefix(line, "updating_db: ") {
-		return 0, c.protocolError("unexpected response: " + line)
-	}
-	jobID, err = strconv.Atoi(line[13:])
-	if err != nil {
-		return 0, c.fail(err)
-	}
-	return jobID, c.readOKLine("OK")
+	return c.updateDB("update", uri)
 }
 
 // Rescan updates MPD's database like Update, but it also rescans unmodified
@@ -718,25 +718,24 @@ func (c *Client) Update(uri string) (jobID int, err error) {
 //
 // The returned jobID identifies the update job, enqueued by MPD.
 func (c *Client) Rescan(uri string) (jobID int, err error) {
-	id, err := c.cmd("rescan %s", quote(uri))
-	if err != nil {
-		return
-	}
-	c.text.StartResponse(id)
-	defer c.text.EndResponse(id)
+	return c.updateDB("rescan", uri)
+}
 
-	line, err := c.readLine()
+// updateDB runs the update or rescan command (verb) for uri and returns the job ID of the database update.
+func (c *Client) updateDB(verb, uri string) (int, error) {
+	attrs, err := c.Command(verb+" %s", uri).Attrs()
 	if err != nil {
-		return
+		return 0, err
 	}
-	if !strings.HasPrefix(line, "updating_db: ") {
-		return 0, c.protocolError("unexpected response: " + line)
+	tok, ok := attrs["updating_db"]
+	if !ok {
+		return 0, responseError("%s did not return updating_db", verb)
 	}
-	jobID, err = strconv.Atoi(line[13:])
+	jobID, err := strconv.Atoi(tok)
 	if err != nil {
-		return 0, c.fail(err)
+		return 0, responseError("invalid updating_db: %v", err)
 	}
-	return jobID, c.readOKLine("OK")
+	return jobID, nil
 }
 
 // ListAllInfo returns attributes for songs in the library. Information about
@@ -988,7 +987,7 @@ func parseSticker(s string) (*Sticker, error) {
 	// (e.g. base64 encoded data -- see #39).
 	before, after, ok := strings.Cut(s, "=")
 	if !ok {
-		return nil, textproto.ProtocolError("parsing sticker failed")
+		return nil, responseError("can't parse sticker: %s", s)
 	}
 	return newSticker(before, after), nil
 }
@@ -1009,10 +1008,10 @@ func (c *Client) StickerFind(uri string, name string) ([]string, []Sticker, erro
 	stks := make([]Sticker, len(attrs))
 	for i, attr := range attrs {
 		if _, ok := attr["file"]; !ok {
-			return nil, nil, textproto.ProtocolError("file attribute not found")
+			return nil, nil, responseError("file attribute not found")
 		}
 		if _, ok := attr["sticker"]; !ok {
-			return nil, nil, textproto.ProtocolError("sticker attribute not found")
+			return nil, nil, responseError("sticker attribute not found")
 		}
 		files[i] = attr["file"]
 		stk, err := parseSticker(attr["sticker"])
@@ -1032,7 +1031,7 @@ func (c *Client) StickerGet(uri string, name string) (*Sticker, error) {
 	}
 	attr, ok := attrs["sticker"]
 	if !ok {
-		return nil, textproto.ProtocolError("sticker not found")
+		return nil, responseError("sticker not found")
 	}
 	stk, err := parseSticker(attr)
 	if stk == nil {
@@ -1051,7 +1050,7 @@ func (c *Client) StickerList(uri string) ([]Sticker, error) {
 	for i, attr := range attrs {
 		s, ok := attr["sticker"]
 		if !ok {
-			return nil, textproto.ProtocolError("sticker attribute not found")
+			return nil, responseError("sticker attribute not found")
 		}
 		stk, err := parseSticker(s)
 		if err != nil {
