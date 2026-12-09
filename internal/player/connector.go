@@ -95,7 +95,7 @@ type Connector struct {
 	mpdClientMutex      sync.RWMutex
 
 	// liveClient mirrors mpdClient, so that Stop() can abort it without the mutex, which may be held by a goroutine
-	// waiting for MPD
+	// waiting for MPD. It's only changed together with mpdClient, under the mutex
 	liveClient atomic.Pointer[mpd.Client]
 
 	mpdStatus      mpd.Attrs // Last reported MPD status
@@ -181,19 +181,20 @@ func (c *Connector) Stop() {
 	c.cancel()
 	c.cancel = nil
 
-	// Abort pending requests, if any: they would otherwise keep the mutex locked until they time out
-	if client := c.liveClient.Swap(nil); client != nil {
+	// Drop the connection to MPD, if any. Abort it before locking the mutex: requests in progress hold the mutex, and
+	// aborting makes them fail right away instead of when they time out. This doesn't say goodbye to MPD, which would
+	// have to wait for those requests too
+	if client := c.liveClient.Load(); client != nil {
+		log.Debug("Disconnect from MPD")
 		errCheck(client.Abort(), "Abort() failed")
 	}
 
-	// Close the connection to MPD, if any
+	// liveClient and mpdClient are set together under the mutex, and no client is published once the session is
+	// cancelled, so the client aborted above is the one cleared here, if any
 	c.mpdClientMutex.Lock()
 	c.mpdClientConnecting = false
-	if c.mpdClient != nil {
-		log.Debug("Disconnect from MPD")
-		errCheck(c.mpdClient.Close(), "Close() failed")
-		c.mpdClient = nil
-	}
+	c.mpdClient = nil
+	c.liveClient.Store(nil)
 	c.mpdClientMutex.Unlock()
 
 	// Reset the status
