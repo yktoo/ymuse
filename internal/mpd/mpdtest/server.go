@@ -260,7 +260,14 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string) 
 			ack("too few arguments")
 			return
 		}
-		printf(p, "OK")
+		// All songs live in one directory, which MPD lists (with its own attributes) before its contents
+		printf(p, "directory: music")
+		printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
+		for _, a := range s.database {
+			printf(p, "file: music/%s", a["file"])
+			printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
+			printf(p, "Title: Jam On It")
+		}
 	case "lsinfo":
 		if len(args) < 2 || args[1] == "" {
 			ack("too few arguments")
@@ -1257,6 +1264,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 		p.StartResponse(id)
 		s.mu.Lock()
 		closed := false
+		//goland:noinspection GoSwitchMissingCasesForIotaConsts
 		switch req.typ {
 		case noIdle:
 		case commandListOk:

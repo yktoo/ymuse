@@ -191,6 +191,30 @@ func TestListInfo(t *testing.T) {
 	}
 }
 
+func TestListAllInfo(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+
+	ls, err := cli.ListAllInfo("/")
+	if err != nil {
+		t.Fatalf(`ListAllInfo("/") error = %v, want nil`, err)
+	}
+	// Only songs are returned, without the directory
+	if len(ls) != 100 {
+		t.Fatalf(`ListAllInfo("/") returned %d entries, want 100`, len(ls))
+	}
+	for i, item := range ls {
+		if item["file"] == "" || item["Title"] == "" || item["Last-Modified"] == "" {
+			t.Errorf("ListAllInfo: entry %d = %v, want file, Title and Last-Modified", i, item)
+		}
+	}
+
+	// The response must have been consumed entirely, leaving the connection in sync
+	if status, err := cli.Status(); err != nil || status["state"] == "" {
+		t.Errorf("Status() after ListAllInfo() = %v, %v, want a status", status, err)
+	}
+}
+
 func TestSticker(t *testing.T) {
 	testCases := []struct {
 		Song, Name, Value string
