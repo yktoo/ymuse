@@ -532,6 +532,28 @@ cmd:
 			ack("invalid range")
 			return
 		}
+	case "shuffle":
+		// Takes an optional position or range. Reverses the songs instead, so the order is predictable
+		start, end := 0, s.currentPlaylist.Len()
+		if len(args) > 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		if len(args) == 2 {
+			from, to, isRange := strings.Cut(args[1], ":")
+			var err1, err2 error
+			start, err1 = strconv.Atoi(from)
+			end, err2 = start+1, nil
+			if isRange {
+				end, err2 = strconv.Atoi(to)
+			}
+			if err1 != nil || err2 != nil || start < 0 || end < start || end > s.currentPlaylist.Len() {
+				ackWithCode(accErrorArg, "Bad song index")
+				return
+			}
+		}
+		slices.Reverse(s.currentPlaylist.songs[start:end])
+		s.emit("playlist")
 	case "prioid":
 		if len(args) != 3 {
 			ack("wrong number of arguments")

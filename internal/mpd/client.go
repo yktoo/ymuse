@@ -565,46 +565,46 @@ func (c *Client) Consume(consume bool) error {
 // Playlist related functions
 //
 
-// PlaylistInfo returns attributes for songs in the current playlist. If
-// both start and end are negative, it does this for all songs in
-// playlist. If end is negative but start is positive, it does it for the
-// song at position start. If both start and end are positive, it does it
-// for positions in range [start, end).
-func (c *Client) PlaylistInfo(start, end int) ([]Attrs, error) {
-	var cmd *Command
+// errNegativeStart is returned for a range of queue positions starting below zero
+var errNegativeStart = errors.New("negative start index")
+
+// rangeArg formats queue positions as a command argument. Positions count from 0, and start must not be negative. If
+// end is negative, the argument means the single position start, otherwise the positions in [start, end). The rest of
+// the range, e.g. whether end is beyond start, is checked by MPD.
+//
+// The functions taking start and end use this convention. Those for which it makes sense also accept both start and end
+// negative, meaning the whole queue.
+func rangeArg(start, end int) (string, error) {
 	switch {
-	case start < 0 && end < 0:
-		// Request all playlist items.
-		cmd = c.Command("playlistinfo")
 	case start < 0:
-		return nil, errors.New("negative start index")
+		return "", errNegativeStart
 	case end < 0:
-		// Request the single playlist item at this position.
-		cmd = c.Command("playlistinfo %d", start)
+		return strconv.Itoa(start), nil
 	default:
-		// Request this range of playlist items.
-		cmd = c.Command("playlistinfo %d:%d", start, end)
+		return fmt.Sprintf("%d:%d", start, end), nil
 	}
-	return cmd.AttrsList("file")
 }
 
-// SetPriority set the priority of the specified songs. If end is negative but
-// start is non-negative, it does it for the song at position start. If both
-// start and end are non-negative, it does it for positions in range
-// [start, end).
-func (c *Client) SetPriority(priority, start, end int) error {
-	switch {
-	case start < 0 && end < 0:
-		return errors.New("negative start and end index")
-	case start < 0:
-		return errors.New("negative start index")
-	case end < 0:
-		// Update the prio for a single playlist item at this position.
-		return c.Command("prio %d %d", priority, start).OK()
-	default:
-		// Update the prio for this range of playlist items.
-		return c.Command("prio %d %d:%d", priority, start, end).OK()
+// PlaylistInfo returns attributes for songs in the queue, at the positions given by start and end (see rangeArg). If
+// both are negative, it returns all songs.
+func (c *Client) PlaylistInfo(start, end int) ([]Attrs, error) {
+	if start < 0 && end < 0 {
+		return c.Command("playlistinfo").AttrsList("file")
 	}
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return nil, err
+	}
+	return c.Command("playlistinfo %s", arg).AttrsList("file")
+}
+
+// SetPriority sets the priority of the songs at the positions given by start and end (see rangeArg).
+func (c *Client) SetPriority(priority, start, end int) error {
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
+	}
+	return c.Command("prio %d %s", priority, arg).OK()
 }
 
 // SetPriorityID sets the prio of the song with the given id.
@@ -612,17 +612,13 @@ func (c *Client) SetPriorityID(priority, id int) error {
 	return c.Command("prioid %d %d", priority, id).OK()
 }
 
-// Delete deletes songs from playlist. If both start and end are positive,
-// it deletes those at positions in range [start, end). If end is negative,
-// it deletes the song at position start.
+// Delete deletes the songs at the positions given by start and end (see rangeArg) from the queue.
 func (c *Client) Delete(start, end int) error {
-	if start < 0 {
-		return errors.New("negative start index")
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
 	}
-	if end < 0 {
-		return c.Command("delete %d", start).OK()
-	}
-	return c.Command("delete %d:%d", start, end).OK()
+	return c.Command("delete %s", arg).OK()
 }
 
 // DeleteID deletes the song identified by id.
@@ -630,16 +626,13 @@ func (c *Client) DeleteID(id int) error {
 	return c.Command("deleteid %d", id).OK()
 }
 
-// Move moves the songs between the positions start and end to the new position
-// position. If end is negative, only the song at position start is moved.
+// Move moves the songs at the positions given by start and end (see rangeArg) to position in the queue.
 func (c *Client) Move(start, end, position int) error {
-	if start < 0 {
-		return errors.New("negative start index")
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
 	}
-	if end < 0 {
-		return c.Command("move %d %d", start, position).OK()
-	}
-	return c.Command("move %d:%d %d", start, end, position).OK()
+	return c.Command("move %s %d", arg, position).OK()
 }
 
 // MoveID moves songid to position on the plyalist.
@@ -686,14 +679,17 @@ func (c *Client) Clear() error {
 	return c.Command("clear").OK()
 }
 
-// Shuffle shuffles the tracks from position start to position end in the
-// current playlist. If start or end is negative, the whole playlist is
-// shuffled.
+// Shuffle shuffles the songs at the positions given by start and end (see rangeArg) in the queue. If both are
+// negative, it shuffles the whole queue.
 func (c *Client) Shuffle(start, end int) error {
-	if start < 0 || end < 0 {
+	if start < 0 && end < 0 {
 		return c.Command("shuffle").OK()
 	}
-	return c.Command("shuffle %d:%d", start, end).OK()
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
+	}
+	return c.Command("shuffle %s", arg).OK()
 }
 
 // Database related commands

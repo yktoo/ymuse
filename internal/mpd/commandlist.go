@@ -193,18 +193,13 @@ func (cl *CommandList) Consume(consume bool) {
 // Playlist related functions
 //
 
-// SetPriority sets the priority for songs in the playlist. If both start and
-// end are non-negative, it updates those at positions in range [start, end).
-// If end is negative, it updates the song at position start.
+// SetPriority sets the priority of the songs at the positions given by start and end (see rangeArg).
 func (cl *CommandList) SetPriority(priority, start, end int) error {
-	if start < 0 {
-		return errors.New("negative start index")
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
 	}
-	if end < 0 {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("prio %d %d", priority, start), nil, cmdNoReturn})
-	} else {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("prio %d %d:%d", priority, start, end), nil, cmdNoReturn})
-	}
+	cl.cmdQ.PushBack(&command{fmt.Sprintf("prio %d %s", priority, arg), nil, cmdNoReturn})
 	return nil
 }
 
@@ -213,18 +208,13 @@ func (cl *CommandList) SetPriorityID(priority, id int) {
 	cl.cmdQ.PushBack(&command{fmt.Sprintf("prioid %d %d", priority, id), nil, cmdNoReturn})
 }
 
-// Delete deletes songs from playlist. If both start and end are positive,
-// it deletes those at positions in range [start, end). If end is negative,
-// it deletes the song at position start.
+// Delete deletes the songs at the positions given by start and end (see rangeArg) from the queue.
 func (cl *CommandList) Delete(start, end int) error {
-	if start < 0 {
-		return errors.New("negative start index")
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
 	}
-	if end < 0 {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("delete %d", start), nil, cmdNoReturn})
-	} else {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("delete %d:%d", start, end), nil, cmdNoReturn})
-	}
+	cl.cmdQ.PushBack(&command{"delete " + arg, nil, cmdNoReturn})
 	return nil
 }
 
@@ -233,17 +223,13 @@ func (cl *CommandList) DeleteID(id int) {
 	cl.cmdQ.PushBack(&command{fmt.Sprintf("deleteid %d", id), nil, cmdNoReturn})
 }
 
-// Move moves the songs between the positions start and end to the new position
-// position. If end is negative, only the song at position start is moved.
+// Move moves the songs at the positions given by start and end (see rangeArg) to position in the queue.
 func (cl *CommandList) Move(start, end, position int) error {
-	if start < 0 {
-		return errors.New("negative start index")
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
 	}
-	if end < 0 {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("move %d %d", start, position), nil, cmdNoReturn})
-	} else {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("move %d:%d %d", start, end, position), nil, cmdNoReturn})
-	}
+	cl.cmdQ.PushBack(&command{fmt.Sprintf("move %s %d", arg, position), nil, cmdNoReturn})
 	return nil
 }
 
@@ -258,8 +244,8 @@ func (cl *CommandList) Add(uri string) {
 }
 
 // AddID adds the file/directory uri to playlist and returns the identity
-// id of the song added. If pos is positive, the song is added to position
-// pos.
+// id of the song added. If pos is zero or positive, the song is inserted at
+// position pos, otherwise it's appended.
 func (cl *CommandList) AddID(uri string, pos int) *PromisedID {
 	var id PromisedID = -1
 	if pos >= 0 {
@@ -275,15 +261,19 @@ func (cl *CommandList) Clear() {
 	cl.cmdQ.PushBack(&command{"clear", nil, cmdNoReturn})
 }
 
-// Shuffle shuffles the tracks from position start to position end in the
-// current playlist. If start or end is negative, the whole playlist is
-// shuffled.
-func (cl *CommandList) Shuffle(start, end int) {
-	if start < 0 || end < 0 {
+// Shuffle shuffles the songs at the positions given by start and end (see rangeArg) in the queue. If both are
+// negative, it shuffles the whole queue.
+func (cl *CommandList) Shuffle(start, end int) error {
+	if start < 0 && end < 0 {
 		cl.cmdQ.PushBack(&command{"shuffle", nil, cmdNoReturn})
-		return
+		return nil
 	}
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("shuffle %d:%d", start, end), nil, cmdNoReturn})
+	arg, err := rangeArg(start, end)
+	if err != nil {
+		return err
+	}
+	cl.cmdQ.PushBack(&command{"shuffle " + arg, nil, cmdNoReturn})
+	return nil
 }
 
 // Update updates MPD's database: find new files, remove deleted files, update

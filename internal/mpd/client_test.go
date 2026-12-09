@@ -816,3 +816,103 @@ func TestErrorResponses(t *testing.T) {
 		t.Errorf("Status() after the errors failed: %v", err)
 	}
 }
+
+func TestRangeArg(t *testing.T) {
+	for _, tc := range []struct {
+		start, end int
+		want       string
+		wantErr    bool
+	}{
+		{0, -1, "0", false},
+		{3, -1, "3", false},
+		{0, 2, "0:2", false},
+		{3, 5, "3:5", false},
+		{5, 3, "5:3", false}, // Checked by MPD
+		{-1, -1, "", true},
+		{-1, 3, "", true},
+	} {
+		got, err := rangeArg(tc.start, tc.end)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("rangeArg(%d, %d) = %q, %v, want %q, error %v", tc.start, tc.end, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+func TestRangeFunctions_NegativeStart(t *testing.T) {
+	// A negative start with a non-negative end is an error everywhere, and so are both negative, except where that
+	// means the whole queue. Errors are returned before anything is sent
+	cli := localDial(t)
+	defer teardown(cli, t)
+	cl := cli.BeginCommandList()
+	for _, r := range []struct{ start, end int }{{-1, 3}, {-1, -1}} {
+		wholeQueue := r.end < 0
+		check := func(name string, err error, wantErr bool) {
+			t.Helper()
+			if wantErr && !errors.Is(err, errNegativeStart) || !wantErr && err != nil {
+				t.Errorf("%s(%d, %d) error = %v, want error %v", name, r.start, r.end, err, wantErr)
+			}
+		}
+		_, err := cli.PlaylistInfo(r.start, r.end)
+		check("Client.PlaylistInfo", err, !wholeQueue)
+		check("Client.Shuffle", cli.Shuffle(r.start, r.end), !wholeQueue)
+		check("Client.SetPriority", cli.SetPriority(1, r.start, r.end), true)
+		check("Client.Delete", cli.Delete(r.start, r.end), true)
+		check("Client.Move", cli.Move(r.start, r.end, 0), true)
+		check("CommandList.Shuffle", cl.Shuffle(r.start, r.end), !wholeQueue)
+		check("CommandList.SetPriority", cl.SetPriority(1, r.start, r.end), true)
+		check("CommandList.Delete", cl.Delete(r.start, r.end), true)
+		check("CommandList.Move", cl.Move(r.start, r.end, 0), true)
+	}
+	// Only the whole-queue shuffle was queued
+	if n := cl.cmdQ.Len(); n != 1 {
+		t.Errorf("command list has %d commands, want 1", n)
+	}
+	if err := cl.End(); err != nil {
+		t.Errorf("CommandList.End() = %v", err)
+	}
+}
+
+func TestShuffle(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+	files := func() []string {
+		t.Helper()
+		attrs, err := cli.PlaylistInfo(-1, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, a := range attrs {
+			names = append(names, a["file"])
+		}
+		return names
+	}
+	library, err := cli.GetFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range library[:3] {
+		if err := cli.Add(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := files()
+
+	// The fake server reverses instead of shuffling, so the result is predictable. A single position is left alone
+	if err := cli.Shuffle(0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.Shuffle(2, -1); err != nil {
+		t.Fatal(err)
+	}
+	after := files()
+	if after[0] != before[1] || after[1] != before[0] || after[2] != before[2] {
+		t.Errorf("queue after Shuffle(0, 2) and Shuffle(2, -1) starts with %v, was %v", after[:3], before[:3])
+	}
+
+	// A range beyond the queue is refused by MPD
+	var mpdErr Error
+	if err := cli.Shuffle(0, len(before)+1); !errors.As(err, &mpdErr) {
+		t.Errorf("Shuffle beyond the queue = %v, want an MPD error", err)
+	}
+}
