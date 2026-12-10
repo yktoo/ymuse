@@ -30,7 +30,7 @@ import (
 
 const (
 	mpdConnectTimeout       = 5 * time.Second  // Default max. time allowed for establishing a connection to MPD
-	mpdCommandTimeout       = 30 * time.Second // Default max. time MPD may stay silent while a command is executed, before the connection is considered lost
+	mpdSilenceTimeout       = 30 * time.Second // Default max. time MPD may stay silent while a command is executed, before the connection is considered lost. It limits each read and write, not a whole command
 	mpdWatcherRetryDelay    = 3 * time.Second  // Delay before first re-attempt to watch MPD after a failure, doubling with each further failure
 	mpdWatcherMaxRetryDelay = time.Minute      // Default max. delay between attempts to watch MPD
 )
@@ -43,7 +43,7 @@ type session struct {
 	password        string          // MPD password
 	stayConnected   bool            // Whether a connection is supposed to be kept alive
 	connectTimeout  time.Duration   // Copy of Connector.connectTimeout
-	commandTimeout  time.Duration   // Copy of Connector.commandTimeout
+	silenceTimeout  time.Duration   // Copy of Connector.silenceTimeout
 	watcherRetry    time.Duration   // Copy of Connector.watcherRetry
 	watcherMaxRetry time.Duration   // Copy of Connector.watcherMaxRetry
 
@@ -53,7 +53,7 @@ type session struct {
 
 // dialer returns an MPD dialer for the session
 func (s *session) dialer() mpd.Dialer {
-	return mpd.Dialer{Password: s.password, Timeout: s.commandTimeout}
+	return mpd.Dialer{Password: s.password, IOTimeout: s.silenceTimeout}
 }
 
 // notify calls the callback fn, unless session s has been stopped: Stop() reports the final state itself. The session
@@ -94,19 +94,20 @@ type Connector struct {
 	watcherErr          string      // Why MPD refuses to report changes over mpdClient's connection, if it does
 	mpdClientMutex      sync.RWMutex
 
-	// liveClient mirrors mpdClient, so that Stop() can abort it without the mutex, which may be held by a goroutine
-	// waiting for MPD. It's only changed together with mpdClient, under the mutex
-	liveClient atomic.Pointer[mpd.Client]
+	// abortHandle is a copy of mpdClient for Stop() to abort it without the mutex, which may be held by a goroutine
+	// waiting for MPD. Nothing else uses it. It's only changed together with mpdClient, under the mutex, so the two are
+	// equal whenever the mutex is free
+	abortHandle atomic.Pointer[mpd.Client]
 
 	mpdStatus      mpd.Attrs // Last reported MPD status
 	mpdStatusMutex sync.RWMutex
 
 	cancel context.CancelFunc // Cancels the context of the running connector and watcher goroutines, nil if not started
 
-	// Timeouts for the next Start(): see mpdConnectTimeout and mpdCommandTimeout. Each session gets a copy, so that
+	// Timeouts for the next Start(): see mpdConnectTimeout and mpdSilenceTimeout. Each session gets a copy, so that
 	// changing them doesn't affect the goroutines of a previous session that haven't quit yet
 	connectTimeout time.Duration
-	commandTimeout time.Duration
+	silenceTimeout time.Duration
 
 	// Watcher retry delays for the next Start()
 	watcherRetry    time.Duration
@@ -122,7 +123,7 @@ func NewConnector(onStatusChange func(), onHeartbeat func(), onSubsystemChange f
 	return &Connector{
 		mpdStatus:         mpd.Attrs{},
 		connectTimeout:    mpdConnectTimeout,
-		commandTimeout:    mpdCommandTimeout,
+		silenceTimeout:    mpdSilenceTimeout,
 		watcherRetry:      mpdWatcherRetryDelay,
 		watcherMaxRetry:   mpdWatcherMaxRetryDelay,
 		onStatusChange:    onStatusChange,
@@ -145,7 +146,7 @@ func (c *Connector) Start(mpdNetwork, mpdAddress, mpdPassword string, stayConnec
 		password:        mpdPassword,
 		stayConnected:   stayConnected,
 		connectTimeout:  c.connectTimeout,
-		commandTimeout:  c.commandTimeout,
+		silenceTimeout:  c.silenceTimeout,
 		watcherRetry:    c.watcherRetry,
 		watcherMaxRetry: c.watcherMaxRetry,
 		chConnect:       make(chan bool),
@@ -184,17 +185,17 @@ func (c *Connector) Stop() {
 	// Drop the connection to MPD, if any. Abort it before locking the mutex: requests in progress hold the mutex, and
 	// aborting makes them fail right away instead of when they time out. This doesn't say goodbye to MPD, which would
 	// have to wait for those requests too
-	if client := c.liveClient.Load(); client != nil {
+	if client := c.abortHandle.Load(); client != nil {
 		log.Debug("Disconnect from MPD")
 		errCheck(client.Abort(), "Abort() failed")
 	}
 
-	// liveClient and mpdClient are set together under the mutex, and no client is published once the session is
+	// abortHandle and mpdClient are set together under the mutex, and no client is published once the session is
 	// cancelled, so the client aborted above is the one cleared here, if any
 	c.mpdClientMutex.Lock()
 	c.mpdClientConnecting = false
 	c.mpdClient = nil
-	c.liveClient.Store(nil)
+	c.abortHandle.Store(nil)
 	c.mpdClientMutex.Unlock()
 
 	// Reset the status
@@ -316,11 +317,15 @@ func (c *Connector) connect(s *session) {
 		select {
 		// Request to connect
 		case <-s.chConnect:
-			c.doConnect(s, true, false)
+			c.tryConnect(s)
 
-		// Heartbeat tick
+		// Heartbeat tick: check the connection, and re-attempt connecting if needed, but not more frequently than
+		// once in a heartbeat
 		case <-heartbeatTicker.C:
-			c.doConnect(s, false, true)
+			if !c.checkConnection(s) && s.stayConnected {
+				c.startConnecting(s)
+			}
+			s.notify(c.onHeartbeat)
 
 		// Request to quit
 		case <-s.ctx.Done():
@@ -361,130 +366,118 @@ func (c *Connector) dial(s *session) (*mpd.Client, mpd.Attrs, error) {
 	return r.client, r.status, nil
 }
 
-// doConnect takes care of (re)establishing a connection to MPD and calling the status/heartbeat callbacks
-func (c *Connector) doConnect(s *session, connect, heartbeat bool) {
-	var err error
-	var client *mpd.Client
-	var wasConnected, connectFailed bool
-	status := mpd.Attrs{}
-	connected, _ := c.ConnectStatus()
-
-	// If there's a request to connect and not connected yet
-	if connect && !connected {
-		// Set the connecting flag
-		c.mpdClientMutex.Lock()
-		c.mpdClientConnecting = true
-		c.mpdClientMutex.Unlock()
-
-		// Notify the callback we're about to connect
-		s.notify(c.onStatusChange)
-
-		// Try to connect
-		log.Debugf("Connecting to MPD (network=%v, address=%v)", s.network, s.address)
-		var dialStatus mpd.Attrs
-		client, dialStatus, err = c.dial(s)
-
-		// If the connector has been stopped meanwhile, there's nothing to report
-		if s.ctx.Err() != nil {
-			if client != nil {
-				errCheck(client.Close(), "doConnect(): Close() failed")
-			}
-			return
-		}
-		if err == nil {
-			status = dialStatus
-
-		} else if !s.stayConnected {
-			// Connecting failed and won't be retried
-			c.mpdClientMutex.Lock()
-			c.mpdClientConnecting = false
-			c.mpdClientMutex.Unlock()
-			connectFailed = true
-		}
+// tryConnect establishes a connection to MPD, unless there's one already, in which case it only checks it
+func (c *Connector) tryConnect(s *session) {
+	if connected, _ := c.ConnectStatus(); connected {
+		c.checkConnection(s)
+		return
 	}
 
-	// If there's a local client, we've just connected
-	if client != nil {
-		// Save the client connection, unless the connector has been stopped meanwhile (Stop() cancels the context
-		// before it locks the mutex)
+	// Set the connecting flag, and notify the callback we're about to connect
+	c.mpdClientMutex.Lock()
+	c.mpdClientConnecting = true
+	c.mpdClientMutex.Unlock()
+	s.notify(c.onStatusChange)
+
+	// Try to connect
+	log.Debugf("Connecting to MPD (network=%v, address=%v)", s.network, s.address)
+	client, status, err := c.dial(s)
+
+	// If the connector has been stopped meanwhile, there's nothing to report
+	if s.ctx.Err() != nil {
+		if client != nil {
+			errCheck(client.Close(), "tryConnect(): Close() failed")
+		}
+		return
+	}
+
+	if errCheck(err, "Failed to connect to MPD") {
+		// Unless connecting is retried on the next heartbeat, it's over
+		connectFailed := !s.stayConnected
+		if connectFailed {
+			c.mpdClientMutex.Lock()
+			c.mpdClientConnecting = false
+			c.mpdClientMutex.Unlock()
+		}
+		c.setStatus(s, mpd.Attrs{"error": err.Error()})
+		if connectFailed {
+			s.notify(c.onStatusChange)
+		}
+		return
+	}
+
+	// Save the client connection, unless the connector has been stopped meanwhile (Stop() cancels the context before
+	// it locks the mutex)
+	c.mpdClientMutex.Lock()
+	if s.ctx.Err() != nil {
+		c.mpdClientMutex.Unlock()
+		errCheck(client.Close(), "tryConnect(): Close() failed")
+		return
+	}
+	c.mpdClientConnecting = false
+	c.mpdClient = client
+	c.mpdClientGen++
+	c.watcherErr = ""
+	c.abortHandle.Store(client)
+	c.mpdClientMutex.Unlock()
+	log.Info("Successfully connected to MPD")
+
+	// Start the watcher, and report the new status
+	s.syncWatcher()
+	c.setStatus(s, status)
+	s.notify(c.onStatusChange)
+}
+
+// checkConnection validates the connection to MPD, if any, by requesting MPD status, and drops the connection if it's
+// lost. Returns whether there's a connection
+func (c *Connector) checkConnection(s *session) bool {
+	var err error
+	var wasConnected, connected bool
+	status := mpd.Attrs{}
+	c.IfConnected(func(client *mpd.Client) {
+		wasConnected = true
+		if status, err = client.Status(); err == nil {
+			connected = true
+		} else {
+			err = fmt.Errorf("failed to obtain Status: %v", err)
+		}
+	})
+
+	// Connection lost
+	if wasConnected && !connected {
+		log.Warning("Connection to MPD lost")
+
+		// Remove client connection, unless the connector has been stopped meanwhile (and maybe restarted)
 		c.mpdClientMutex.Lock()
 		if s.ctx.Err() != nil {
 			c.mpdClientMutex.Unlock()
-			errCheck(client.Close(), "doConnect(): Close() failed")
-			return
+			return false
 		}
+		lostClient := c.mpdClient
 		c.mpdClientConnecting = false
-		c.mpdClient = client
-		c.mpdClientGen++
+		c.mpdClient = nil
 		c.watcherErr = ""
-		c.liveClient.Store(client)
+		c.abortHandle.Store(nil)
 		c.mpdClientMutex.Unlock()
-		connected = true
-		log.Info("Successfully connected to MPD")
 
-		// Start the watcher
+		// Release the connection. It's already unusable, so ignore any error
+		_ = lostClient.Close()
+
+		// Suspend the watcher
 		s.syncWatcher()
-
-	} else {
-		connected = false
-		// We didn't connect. Validate the existing connection, if any
-		c.IfConnected(func(client *mpd.Client) {
-			wasConnected = true
-			if status, err = client.Status(); err == nil {
-				connected = true
-			} else {
-				err = fmt.Errorf("failed to obtain Status: %v", err)
-			}
-		})
-
-		// Connection lost
-		if wasConnected && !connected {
-			log.Warning("Connection to MPD lost")
-
-			// Remove client connection, unless the connector has been stopped meanwhile (and maybe restarted)
-			c.mpdClientMutex.Lock()
-			if s.ctx.Err() != nil {
-				c.mpdClientMutex.Unlock()
-				return
-			}
-			lostClient := c.mpdClient
-			c.mpdClientConnecting = false
-			c.mpdClient = nil
-			c.watcherErr = ""
-			c.liveClient.Store(nil)
-			c.mpdClientMutex.Unlock()
-
-			// Release the connection. It's already unusable, so ignore any error
-			_ = lostClient.Close()
-
-			// Suspend the watcher
-			s.syncWatcher()
-		}
 	}
 
 	// On error, replace status with the error info
 	if errCheck(err, "Failed to connect to MPD") {
-		//goland:noinspection GoMaybeNil
 		status = mpd.Attrs{"error": err.Error()}
 	}
 
-	// Store the (updated) status
+	// Store the (updated) status, and notify the callback if the connection is lost
 	c.setStatus(s, status)
-
-	// Notify the status callback on status change
-	if wasConnected != connected || connectFailed {
+	if wasConnected != connected {
 		s.notify(c.onStatusChange)
 	}
-
-	if heartbeat {
-		// No connection (anymore), re-attempt connection if needed, but not more frequently than once in a heartbeat
-		if !connected && s.stayConnected {
-			c.startConnecting(s)
-		}
-
-		// Notify the heartbeat callback
-		s.notify(c.onHeartbeat)
-	}
+	return connected
 }
 
 // closeWatcher closes the given MPD watcher. This never blocks on MPD

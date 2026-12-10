@@ -74,7 +74,7 @@ func testServer(t *testing.T) *mpdtest.Server {
 }
 
 // testDialer is the dialer used by tests
-var testDialer = Dialer{Timeout: 5 * time.Second}
+var testDialer = Dialer{IOTimeout: 5 * time.Second}
 
 func localDial(t *testing.T) *Client {
 	t.Helper()

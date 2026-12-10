@@ -17,21 +17,21 @@ type Dialer struct {
 	// Password to authenticate with, if not empty
 	Password string
 
-	// Timeout is the maximum time a single read from or write to MPD may block. It's an inactivity timeout, not a limit
-	// for the whole request, so long responses are fine as long as MPD keeps sending data. Once a timeout occurs, the
-	// connection is unusable. Zero means no timeout.
-	Timeout time.Duration
+	// IOTimeout is the maximum time a single read from or write to MPD may block. It's an inactivity timeout, not a
+	// limit for the whole request, so long responses are fine as long as MPD keeps sending data. Once a timeout occurs,
+	// the connection is unusable. Zero means no timeout.
+	IOTimeout time.Duration
 }
 
 // Dial connects to MPD listening on address addr (e.g. "127.0.0.1:6600") on network network (e.g. "tcp"), and
 // authenticates with d.Password if it's not empty. ctx bounds the whole handshake: connecting, reading the greeting and
 // authenticating; once Dial returns, ctx has no effect on the connection.
 func (d Dialer) Dial(ctx context.Context, network, addr string) (*Client, error) {
-	return d.dial(ctx, network, addr, d.Timeout)
+	return d.dial(ctx, network, addr, d.IOTimeout)
 }
 
 // dial connects to MPD and sets the connection's read timeout to readTimeout once connected. The handshake and all
-// writes use d.Timeout.
+// writes use d.IOTimeout.
 func (d Dialer) dial(ctx context.Context, network, addr string, readTimeout time.Duration) (*Client, error) {
 	var nd net.Dialer
 	nc, err := nd.DialContext(ctx, network, addr)
@@ -58,7 +58,7 @@ func (d Dialer) dial(ctx context.Context, network, addr string, readTimeout time
 
 // handshake reads MPD's greeting from a fresh connection and authenticates, if needed
 func (d Dialer) handshake(nc net.Conn) (*Client, error) {
-	tc := &timeoutConn{Conn: nc, readTimeout: d.Timeout, writeTimeout: d.Timeout}
+	tc := &timeoutConn{Conn: nc, readTimeout: d.IOTimeout, writeTimeout: d.IOTimeout}
 	c := &Client{conn: tc, text: textproto.NewConn(tc)}
 
 	// Read the greeting

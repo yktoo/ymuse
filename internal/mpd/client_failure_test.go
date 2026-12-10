@@ -17,7 +17,7 @@ import (
 
 func TestClient_Timeout(t *testing.T) {
 	srv := mpdtest.New(t)
-	c, err := Dialer{Timeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
+	c, err := Dialer{IOTimeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 	const delay = 10 * time.Millisecond
 	const timeout = 20 * delay
 	srv := mpdtest.New(t, mpdtest.WriteDelay(delay))
-	c, err := Dialer{Timeout: timeout}.Dial(context.Background(), srv.Network(), srv.Addr())
+	c, err := Dialer{IOTimeout: timeout}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestClient_ConcurrentCommandLists(t *testing.T) {
 
 func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
 	srv := mpdtest.New(t)
-	c, err := Dialer{Timeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
+	c, err := Dialer{IOTimeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}

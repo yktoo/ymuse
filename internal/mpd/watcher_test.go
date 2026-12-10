@@ -102,7 +102,7 @@ func TestWatcher_Notify(t *testing.T) {
 
 func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
 	srv := mpdtest.New(t)
-	w, err := Dialer{Timeout: 50 * time.Millisecond}.Watch(context.Background(), srv.Network(), srv.Addr())
+	w, err := Dialer{IOTimeout: 50 * time.Millisecond}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
 
 func TestWatcher_CloseStalled(t *testing.T) {
 	srv := mpdtest.New(t)
-	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestWatcher_CloseStalled(t *testing.T) {
 
 func TestWatcher_ServerKilled(t *testing.T) {
 	srv := mpdtest.New(t)
-	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestWatcher_ServerKilled(t *testing.T) {
 func TestWatcher_StopsOnMPDError(t *testing.T) {
 	// Without the password, MPD refuses idle: the watcher must report it once and stop, rather than spin
 	srv := mpdtest.New(t, mpdtest.Password("secret"))
-	w, err := Dialer{Timeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
+	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}

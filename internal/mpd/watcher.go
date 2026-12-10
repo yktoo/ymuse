@@ -25,7 +25,7 @@ type Watcher struct {
 }
 
 // Watch connects to MPD server and watches for changes in subsystems names. If no subsystem is specified, all changes
-// are reported. ctx bounds connecting, as with Dial. Waiting for changes never times out, while writes use d.Timeout.
+// are reported. ctx bounds connecting, as with Dial. Waiting for changes never times out, while writes use d.IOTimeout.
 //
 // See https://mpd.readthedocs.io/en/latest/protocol.html#querying-mpd-s-status for valid subsystem names.
 func (d Dialer) Watch(ctx context.Context, network, addr string, names ...string) (*Watcher, error) {

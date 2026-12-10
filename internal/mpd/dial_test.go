@@ -55,7 +55,7 @@ func TestDial_IOTimeout(t *testing.T) {
 	srv := mpdtest.New(t, mpdtest.Silent())
 	var err error
 	within(t, time.Second, "Dial()", func() {
-		_, err = Dialer{Timeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
+		_, err = Dialer{IOTimeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	})
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("Dial() error = %v, want a timeout", err)

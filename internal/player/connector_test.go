@@ -208,7 +208,7 @@ func TestConnector_RestartAfterConnectionLost(t *testing.T) {
 func TestConnector_StalledMPD(t *testing.T) {
 	f := mpdtest.New(t)
 	c := newTestConnector()
-	c.commandTimeout = 200 * time.Millisecond
+	c.silenceTimeout = 200 * time.Millisecond
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
