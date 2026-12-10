@@ -39,10 +39,11 @@ import (
 
 // MainWindow represents the main application window
 type MainWindow struct {
-	app       *gtk.Application // Application reference
-	connector *Connector       // Connector instance
-	mapped    bool             // Whether the main window is mapped (~visible)
-	dbusConn  *dbus.Conn       // DBus connection
+	app       *gtk.Application  // Application reference
+	connector *Connector        // Connector instance
+	mapped    bool              // Whether the main window is mapped (~visible)
+	normalDim config.Dimensions // Last known window position and size while not maximized
+	dbusConn  *dbus.Conn        // DBus connection
 
 	// Control widgets
 	AppWindow              *gtk.ApplicationWindow // Main window
@@ -282,6 +283,14 @@ func NewMainWindow(application *gtk.Application) (*MainWindow, error) {
 	if dim.X >= 0 && dim.Y >= 0 {
 		w.AppWindow.Move(dim.X, dim.Y)
 	}
+	if dim.Maximized {
+		w.AppWindow.Maximize()
+	}
+
+	// Keep track of the unmaximized geometry, since that's what should be restored next time, even when the window is
+	// closed maximized
+	w.normalDim = dim
+	w.AppWindow.Connect("size-allocate", w.updateNormalDimensions)
 
 	// Instantiate a connector
 	w.connector = NewConnector(w.onConnectorStatusChange, w.onConnectorHeartbeat, w.onConnectorSubsystemChange)
@@ -352,6 +361,15 @@ func (w *MainWindow) onMap() {
 	w.mapped = true
 }
 
+// updateNormalDimensions remembers the window's position and size, unless it's maximized
+func (w *MainWindow) updateNormalDimensions() {
+	if w.AppWindow.IsMaximized() {
+		return
+	}
+	w.normalDim.X, w.normalDim.Y = w.AppWindow.GetPosition()
+	w.normalDim.Width, w.normalDim.Height = w.AppWindow.GetSize()
+}
+
 func (w *MainWindow) onDelete() {
 	log.Debug("MainWindow.onDelete()")
 	w.mapped = false
@@ -361,9 +379,10 @@ func (w *MainWindow) onDelete() {
 	cfg.LibraryPath = w.libPath.Marshal()
 
 	// Save the current window dimensions in the config
-	x, y := w.AppWindow.GetPosition()
-	width, height := w.AppWindow.GetSize()
-	cfg.MainWindowDimensions = config.Dimensions{X: x, Y: y, Width: width, Height: height}
+	w.updateNormalDimensions()
+	dim := w.normalDim
+	dim.Maximized = w.AppWindow.IsMaximized()
+	cfg.MainWindowDimensions = dim
 
 	// Write out the config
 	cfg.Save()

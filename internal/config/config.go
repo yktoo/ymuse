@@ -58,7 +58,8 @@ var AppMetadata = &struct {
 
 // Dimensions represents window dimensions
 type Dimensions struct {
-	X, Y, Width, Height int
+	X, Y, Width, Height int  // Position and size of the window when not maximized
+	Maximized           bool // Whether the window is maximized
 }
 
 // ColumnSpec describes settings for a queue column
@@ -165,7 +166,7 @@ func newConfig() *Config {
 		Streams: []StreamSpec{
 			{Name: "BBC World News", URI: "http://stream.live.vc.bbcmedia.co.uk/bbc_world_service"},
 		},
-		MainWindowDimensions: Dimensions{-1, -1, -1, -1},
+		MainWindowDimensions: Dimensions{X: -1, Y: -1, Width: -1, Height: -1},
 	}
 }
 
