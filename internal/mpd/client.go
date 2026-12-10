@@ -780,32 +780,21 @@ func (c *Client) PlaylistSave(name string) error {
 
 // AlbumArt retrieves an album artwork image for a song with the given URI using MPD's albumart command.
 func (c *Client) AlbumArt(uri string) ([]byte, error) {
-	offset := 0
-	var data []byte
-	for {
-		// Read the data in chunks
-		chunk, size, err := c.Command("albumart %s %d", uri, offset).Binary()
-		if err != nil {
-			return nil, err
-		}
-
-		// Accumulate the data. An empty chunk means there's no (more) data
-		data = append(data, chunk...)
-		offset = len(data)
-		if len(chunk) == 0 || offset >= size {
-			break
-		}
-	}
-	return data, nil
+	return c.readChunked("albumart", uri)
 }
 
 // ReadPicture retrieves the embedded album artwork image for a song with the given URI using MPD's readpicture command.
 func (c *Client) ReadPicture(uri string) ([]byte, error) {
+	return c.readChunked("readpicture", uri)
+}
+
+// readChunked runs the albumart or readpicture command (verb) for uri, requesting chunks until the whole picture has
+// been read, and returns it.
+func (c *Client) readChunked(verb, uri string) ([]byte, error) {
 	offset := 0
 	var data []byte
 	for {
-		// Read the data in chunks
-		chunk, size, err := c.Command("readpicture %s %d", uri, offset).Binary()
+		chunk, size, err := c.Command(verb+" %s %d", uri, offset).Binary()
 		if err != nil {
 			return nil, err
 		}
