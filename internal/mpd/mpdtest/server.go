@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/textproto"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +26,6 @@ type attrs map[string]string
 const (
 	accErrorArg     = 2
 	accErrorUnknown = 5
-	accErrorNoExist = 50
 )
 
 func unquote(line string, start int) (string, int) {
@@ -124,54 +122,6 @@ func (p *playlist) Append(q *playlist) {
 	}
 }
 
-type sticker struct {
-	Name, Value string
-}
-
-func newSticker(name, value string) *sticker {
-	return &sticker{
-		Name:  name,
-		Value: value,
-	}
-}
-
-func (s *sticker) String() string {
-	return s.Name + "=" + s.Value
-}
-
-type stickers map[string]*sticker
-
-func newStickers() stickers {
-	return make(stickers)
-}
-
-func (ss stickers) Set(name, value string) {
-	if _, ok := ss[name]; !ok {
-		ss[name] = newSticker(name, value)
-		return
-	}
-	ss[name].Value = value
-}
-
-func (ss stickers) Get(name string) *sticker {
-	return ss[name]
-}
-
-func (ss stickers) Delete(name string) {
-	delete(ss, name)
-}
-
-func (ss stickers) Sorted() []*sticker {
-	var v []*sticker
-	for _, s := range ss {
-		v = append(v, s)
-	}
-	sort.Slice(v, func(i, j int) bool {
-		return v[i].Name < v[j].Name
-	})
-	return v
-}
-
 type server struct {
 	mu              sync.Mutex // Serialises command handling across connections
 	state           string
@@ -179,7 +129,6 @@ type server struct {
 	index           map[string]int // maps URI to database index
 	playlists       map[string]*playlist
 	currentPlaylist *playlist
-	songStickers    map[string]stickers
 	pos             int // in currentPlaylist
 	artwork         []byte
 	idleMu          sync.Mutex               // Guards idleClients. Separate from mu, as commands emit changes
@@ -193,7 +142,6 @@ func newServer() *server {
 		state:           "stop",
 		database:        make([]attrs, 100),
 		index:           make(map[string]int, 100),
-		songStickers:    make(map[string]stickers, 100),
 		playlists:       make(map[string]*playlist),
 		currentPlaylist: newPlaylist(),
 		pos:             0,
@@ -206,7 +154,6 @@ func newServer() *server {
 		filename := fmt.Sprintf("song%04d.ogg", i)
 		s.database[i]["file"] = filename
 		s.index[filename] = i
-		s.songStickers[filename] = newStickers()
 	}
 	return s
 }
@@ -242,7 +189,6 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 	ack := func(format string, a ...any) {
 		ackWithCode(accErrorArg, format, a...)
 	}
-cmd:
 	switch args[0] {
 	case "close":
 		closed = true
@@ -256,19 +202,6 @@ cmd:
 			for _, a := range s.database {
 				printf(p, "file: %s", a["file"])
 			}
-		}
-	case "listallinfo":
-		if len(args) < 2 || args[1] == "" {
-			ack("too few arguments")
-			return
-		}
-		// All songs live in one directory, which MPD lists (with its own attributes) before its contents
-		printf(p, "directory: music")
-		printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
-		for _, a := range s.database {
-			printf(p, "file: music/%s", a["file"])
-			printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
-			printf(p, "Title: Jam On It")
 		}
 	case "lsinfo":
 		if len(args) < 2 || args[1] == "" {
@@ -289,15 +222,6 @@ cmd:
 			printf(p, "directory: %s", a)
 		}
 		printf(p, "playlist: BBC 6 Music.m3u")
-	case "readcomments":
-		if len(args) < 2 || args[1] == "" {
-			ack("too few arguments")
-			return
-		}
-
-		printf(p, "TITLE: Jam On It")
-		printf(p, "ARTIST: Newcleus")
-		printf(p, "ALBUM: Jam on Revenge")
 	case "listplaylists":
 		for k := range s.playlists {
 			printf(p, "playlist: %s", k)
@@ -374,38 +298,6 @@ cmd:
 			s.playlists[name] = newPlaylist()
 		}
 		s.playlists[name].Add(i)
-	case "playlistdelete":
-		if len(args) != 3 {
-			ack("wrong number of arguments")
-			return
-		}
-		name := args[1]
-		pos, err := strconv.Atoi(args[2])
-		if err != nil {
-			ack("invalid position number")
-			return
-		}
-		pl, ok := s.playlists[name]
-		if !ok {
-			ack("playlist not found")
-			return
-		}
-		if pos < 0 || pos >= pl.Len() {
-			ack("invalid song position")
-			return
-		}
-		pl.Delete(pos)
-	case "playlistclear":
-		if len(args) != 2 {
-			ack("wrong number of arguments")
-			return
-		}
-		pl, ok := s.playlists[args[1]]
-		if !ok {
-			ack("playlist not found")
-			return
-		}
-		pl.Clear()
 	case "rm":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
@@ -459,79 +351,6 @@ cmd:
 			return
 		}
 		s.currentPlaylist.Add(i)
-	case "addid":
-		if len(args) < 2 || len(args) > 3 {
-			ack("wrong number of arguments")
-			return
-		}
-		// Malformed responses, which the client must reject while staying in sync
-		switch args[1] {
-		case "song-with-bad-id":
-			printf(p, "Id: x")
-			break cmd
-		case "song-without-id":
-			break cmd
-		}
-		i, ok := s.index[args[1]]
-		if !ok {
-			ackWithCode(accErrorNoExist, "No such song")
-			return
-		}
-		pos := s.currentPlaylist.Len()
-		if len(args) == 3 {
-			var err error
-			if pos, err = strconv.Atoi(args[2]); err != nil || pos < 0 || pos > s.currentPlaylist.Len() {
-				ackWithCode(accErrorArg, "Bad song index")
-				return
-			}
-		}
-		id := s.currentPlaylist.Insert(pos, i)
-		printf(p, "Id: %d", id)
-	case "prio":
-		if len(args) != 3 {
-			ack("wrong number of arguments")
-			return
-		}
-		rng := strings.Split(args[2], ":")
-		prio, err := strconv.Atoi(args[1])
-		if err != nil || prio < 0 || prio > 255 {
-			ack("invalid priority")
-			return
-		}
-
-		switch len(rng) {
-		case 1:
-			// Updating a single song from the playlist at position i.
-			i, err := strconv.Atoi(rng[0])
-			if err != nil {
-				ack("invalid song position")
-				return
-			}
-			// Note: we don't check end as it does not matter for our test case
-			if i < 0 {
-				ack("invalid song position")
-				return
-			}
-		case 2:
-			// Updating a range of the playlist from specified start/end positions.
-			start, err := strconv.Atoi(rng[0])
-			if err != nil {
-				ack("integer or range expected")
-				return
-			}
-			end, err := strconv.Atoi(rng[1])
-			if err != nil {
-				ack("integer or range expected")
-				return
-			}
-			if start < 0 || end < 0 {
-				ack("number is negative")
-				return
-			}
-		default:
-			ack("invalid range")
-			return
-		}
 	case "shuffle":
 		// Takes an optional position or range. Reverses the songs instead, so the order is predictable
 		start, end := 0, s.currentPlaylist.Len()
@@ -554,21 +373,6 @@ cmd:
 		}
 		slices.Reverse(s.currentPlaylist.songs[start:end])
 		s.emit("playlist")
-	case "prioid":
-		if len(args) != 3 {
-			ack("wrong number of arguments")
-			return
-		}
-		prio, err := strconv.Atoi(args[1])
-		if err != nil || prio < 0 || prio > 255 {
-			ack("invalid priority")
-			return
-		}
-		id, err := strconv.Atoi(args[2])
-		if err != nil || id < 0 {
-			ack("invalid song ID")
-			return
-		}
 	case "delete":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
@@ -585,29 +389,6 @@ cmd:
 			return
 		}
 		s.currentPlaylist.Delete(i)
-	case "deleteid":
-		if len(args) != 2 {
-			ack("wrong number of arguments")
-			return
-		}
-		id, err := strconv.Atoi(args[1])
-		if err != nil {
-			ack("invalid song ID")
-			return
-		}
-		s.emit("playlist")
-		deleted := false
-		for i, song := range s.currentPlaylist.songs {
-			if song.id == id {
-				deleted = true
-				s.currentPlaylist.Delete(i)
-				break
-			}
-		}
-		if !deleted {
-			ackWithCode(accErrorNoExist, "No such song")
-			return
-		}
 	case "save":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
@@ -661,7 +442,6 @@ cmd:
 		default:
 			printf(p, "updating_db: 1")
 		}
-	case "ping":
 	case "currentsong":
 		if s.currentPlaylist.Len() == 0 {
 			break
@@ -748,89 +528,6 @@ cmd:
 		printf(p, "outputenabled: 0")
 		printf(p, "outputname: upstairs")
 	case "disableoutput", "enableoutput":
-	case "sticker":
-		if len(args) < 4 {
-			ack("too few arguments")
-			return
-		}
-		if args[2] != "song" {
-			ack("Invalid object type %q", args[2])
-			return
-		}
-		uri := args[3]
-
-		switch args[1] {
-		case "get":
-			if len(args) < 5 {
-				ack("bad request")
-				return
-			}
-			name := args[4]
-			v, ok := s.songStickers[uri]
-			if !ok {
-				ack("No such song %q", uri)
-				return
-			}
-			stk := v.Get(name)
-			if stk == nil {
-				ack("no such sticker %q", name)
-				return
-			}
-			printf(p, "sticker: %s", stk)
-
-		case "set":
-			if len(args) < 6 {
-				ack("bad request")
-				return
-			}
-			v, ok := s.songStickers[uri]
-			if !ok {
-				ack("No such song %q", uri)
-				return
-			}
-			v.Set(args[4], args[5])
-
-		case "delete":
-			if len(args) < 5 {
-				ack("bad request")
-				return
-			}
-			name := args[4]
-			v, ok := s.songStickers[uri]
-			if !ok {
-				ack("No such song %q", uri)
-				return
-			}
-			if stk := v.Get(name); stk == nil {
-				ack("No such sticker %q", name)
-				return
-			}
-			v.Delete(name)
-
-		case "list":
-			v, ok := s.songStickers[uri]
-			if !ok {
-				ack("No such song %q", uri)
-				return
-			}
-			for _, stk := range v.Sorted() {
-				printf(p, "sticker: %s", stk)
-			}
-
-		case "find":
-			if len(args) < 5 {
-				ack("bad request")
-				return
-			}
-			name := args[4]
-
-			for file, v := range s.songStickers {
-				if stk := v.Get(name); stk != nil {
-					printf(p, "file: %s", file)
-					printf(p, "sticker: %s", stk)
-				}
-			}
-		}
 	default:
 		printf(p, "ACK [%d@%d] {} unknown command %q", accErrorUnknown, idx, args[0])
 		return
@@ -1004,7 +701,7 @@ var knownSubsystems = []string{
 }
 
 // Server is a fake MPD server listening on a local TCP port. It emulates a small library, the queue, playlists,
-// stickers, outputs and idle, and allows to simulate failures: a server that never responds (Silent), a server that
+// outputs and idle, and allows to simulate failures: a server that never responds (Silent), a server that
 // stops responding (Stall) and a server that dies (Kill).
 type Server struct {
 	silent     bool            // Whether to accept connections without ever responding

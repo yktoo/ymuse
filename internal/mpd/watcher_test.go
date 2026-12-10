@@ -27,16 +27,13 @@ func loadTestFiles(t *testing.T, cli *Client, n int) (ok bool) {
 	if err := cli.Clear(); err != nil {
 		t.Fatalf("Client.Clear failed: %s\n", err)
 	}
-	files, err := cli.GetFiles()
-	if err != nil {
-		t.Fatalf("Client.GetFiles failed: %s\n", err)
-	}
+	files := libraryFiles(t, cli)
 	if len(files) < n {
 		t.Log("Add files to your MPD to run this test.")
 		return
 	}
 	for i := range n {
-		if err = cli.Add(files[i]); err != nil {
+		if err := cli.Add(files[i]); err != nil {
 			t.Fatalf("Client.Add failed: %s\n", err)
 		}
 	}

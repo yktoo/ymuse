@@ -93,6 +93,16 @@ func teardown(c io.Closer, t *testing.T) {
 	}
 }
 
+// libraryFiles returns the URIs of all songs in the library
+func libraryFiles(t *testing.T, cli *Client) []string {
+	t.Helper()
+	files, err := cli.List("file")
+	if err != nil {
+		t.Fatalf(`Client.List("file") failed: %s`, err)
+	}
+	return files
+}
+
 func attrsEqual(left, right Attrs) bool {
 	if len(left) != len(right) {
 		return false
@@ -111,15 +121,12 @@ func TestPlaylistInfo(t *testing.T) {
 
 	// Add songs to the current playlist.
 	all := 4
-	files, err := cli.GetFiles()
-	if err != nil {
-		t.Fatalf("Client.GetFiles failed: %s\n", err)
-	}
+	files := libraryFiles(t, cli)
 	if len(files) < all {
 		t.Fatalf("Add more then %d audio file to your MPD to run this test.", all)
 	}
 	for i := range all {
-		if err = cli.Add(files[i]); err != nil {
+		if err := cli.Add(files[i]); err != nil {
 			t.Fatalf("Client.Add failed: %s\n", err)
 		}
 	}
@@ -191,98 +198,6 @@ func TestListInfo(t *testing.T) {
 	}
 }
 
-func TestListAllInfo(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	ls, err := cli.ListAllInfo("/")
-	if err != nil {
-		t.Fatalf(`ListAllInfo("/") error = %v, want nil`, err)
-	}
-	// Only songs are returned, without the directory
-	if len(ls) != 100 {
-		t.Fatalf(`ListAllInfo("/") returned %d entries, want 100`, len(ls))
-	}
-	for i, item := range ls {
-		if item["file"] == "" || item["Title"] == "" || item["Last-Modified"] == "" {
-			t.Errorf("ListAllInfo: entry %d = %v, want file, Title and Last-Modified", i, item)
-		}
-	}
-
-	// The response must have been consumed entirely, leaving the connection in sync
-	if status, err := cli.Status(); err != nil || status["state"] == "" {
-		t.Errorf("Status() after ListAllInfo() = %v, %v, want a status", status, err)
-	}
-}
-
-func TestSticker(t *testing.T) {
-	testCases := []struct {
-		Song, Name, Value string
-	}{
-		{"song0000.ogg", "rating", "superb"},
-		{"song0000.ogg", "num_rating", "10"},
-	}
-
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	t.Run("Set", func(t *testing.T) {
-		for _, tc := range testCases {
-			if err := cli.StickerSet(tc.Song, tc.Name, tc.Value); err != nil {
-				t.Fatalf("Client.StickerSet of %v failed: %v", tc, err)
-			}
-		}
-	})
-	t.Run("Get", func(t *testing.T) {
-		for _, tc := range testCases {
-			s, err := cli.StickerGet(tc.Song, tc.Name)
-			if err != nil {
-				t.Fatalf("Client.StickerGet of %v failed: %v", tc, err)
-			}
-			if s.Value != tc.Value {
-				t.Errorf("Client.StickerGet of %v is %v; want %v", tc, s.Value, tc.Value)
-			}
-		}
-	})
-	t.Run("List", func(t *testing.T) {
-		stks, err := cli.StickerList(testCases[0].Song)
-		if err != nil {
-			t.Fatalf("Client.StickerList failed: %v", err)
-		}
-		if len(stks) != len(testCases) {
-			t.Errorf("Client.StickerList returned %v stickers; want %v", len(stks), len(testCases))
-		}
-	})
-	t.Run("Find", func(t *testing.T) {
-		for _, tc := range testCases {
-			files, stks, err := cli.StickerFind("", tc.Name)
-			if err != nil {
-				t.Fatalf("Client.StickerFind(%q) failed: %v", tc.Name, err)
-			}
-			if len(files) != len(stks) {
-				t.Errorf("Client.StickerFind(%q) returned %v files and %v stickers", tc.Name, len(files), len(stks))
-			}
-			if len(files) != 1 {
-				t.Errorf("Client.StickerFind(%q) returned %v file; need 1", tc.Name, len(files))
-			}
-		}
-	})
-	t.Run("Delete", func(t *testing.T) {
-		for i, tc := range testCases {
-			if err := cli.StickerDelete(tc.Song, tc.Name); err != nil {
-				t.Fatalf("Client.StickerDelete of %v failed: %v", tc, err)
-			}
-			stks, err := cli.StickerList(testCases[0].Song)
-			if err != nil {
-				t.Fatalf("Client.StickerList failed: %v", err)
-			}
-			if len(stks) != len(testCases)-i-1 {
-				t.Fatalf("Client.StickerList returned %v stickers; want %v", len(stks), len(testCases)-i-1)
-			}
-		}
-	})
-}
-
 func TestCurrentSong(t *testing.T) {
 	cli := localDial(t)
 	defer teardown(cli, t)
@@ -299,34 +214,12 @@ func TestCurrentSong(t *testing.T) {
 	}
 }
 
-func TestReadComments(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	attrs, err := cli.ReadComments("foo.mp3")
-	if err != nil {
-		t.Fatalf(`Client.ReadComments("foo.mp3") = %v, %s need _, nil`, attrs, err)
-	}
-	if _, ok := attrs["TITLE"]; !ok {
-		t.Fatalf("comments (attrs=%v) has no ARTIST attribute", attrs)
-	}
-}
-
 func TestVersion(t *testing.T) {
 	cli := localDial(t)
 	defer teardown(cli, t)
 
 	if cli.Version() != "0.23.0" {
 		t.Errorf("Client.Version failed: %s != gompd0.1", cli.Version())
-	}
-}
-
-func TestPing(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	if err := cli.Ping(); err != nil {
-		t.Errorf("Client.Ping failed: %s", err)
 	}
 }
 
@@ -410,14 +303,12 @@ func TestPlaylistFunctions(t *testing.T) {
 	cli := localDial(t)
 	defer teardown(cli, t)
 
-	files, err := cli.GetFiles()
-	if err != nil {
-		t.Fatalf("Client.GetFiles failed: %s\n", err)
-	}
+	files := libraryFiles(t, cli)
 	if len(files) < 2 {
 		t.Log("Add more then 1 audio file to your MPD to run this test.")
 		return
 	}
+	var err error
 	for i := range 2 {
 		if err = cli.PlaylistAdd("Test Playlist", files[i]); err != nil {
 			t.Fatalf("Client.PlaylistAdd failed: %s\n", err)
@@ -430,22 +321,12 @@ func TestPlaylistFunctions(t *testing.T) {
 	if i := attrsListIndex(attrs, "playlist", "Test Playlist"); i < 0 {
 		t.Fatalf("Couldn't find playlist \"Test Playlist\" in %v\n", attrs)
 	}
-	attrs, err = cli.PlaylistContents("Test Playlist")
-	if err != nil {
-		t.Fatalf("Client.PlaylistContents failed: %s\n", err)
-	}
-	if i := attrsListIndex(attrs, "file", files[0]); i < 0 {
-		t.Fatalf("Couldn't find song %q in %v", files[0], attrs)
-	}
-	if err = cli.PlaylistDelete("Test Playlist", 0); err != nil {
-		t.Fatalf("Client.PlaylistDelete failed: %s\n", err)
-	}
 	playlist, err := cli.PlaylistContents("Test Playlist")
 	if err != nil {
 		t.Fatalf("Client.PlaylistContents failed: %s\n", err)
 	}
-	if !attrsListEqual(playlist, attrs[1:]) {
-		t.Fatalf("PlaylistContents returned %v; want %v", playlist, attrs[1:])
+	if len(playlist) != 2 || playlist[0]["file"] != files[0] || playlist[1]["file"] != files[1] {
+		t.Fatalf("PlaylistContents returned %v; want %q and %q", playlist, files[0], files[1])
 	}
 	// Remove the rename target, if any; it may well not exist
 	_ = cli.PlaylistRemove("Test Playlist 2")
@@ -464,16 +345,6 @@ func TestPlaylistFunctions(t *testing.T) {
 	}
 	if !attrsListEqualKey(playlist, attrs, "file") {
 		t.Fatalf("Unexpected playlist: %v != %v\n", attrs, playlist)
-	}
-	if err = cli.PlaylistClear("Test Playlist 2"); err != nil {
-		t.Fatalf("Client.PlaylistClear failed: %s\n", err)
-	}
-	attrs, err = cli.PlaylistContents("Test Playlist 2")
-	if err != nil {
-		t.Fatalf("Client.PlaylistContents failed: %s\n", err)
-	}
-	if len(attrs) != 0 {
-		t.Fatalf("Unexpected number of songs: %d != 0\n", len(attrs))
 	}
 	if err = cli.PlaylistRemove("Test Playlist 2"); err != nil {
 		t.Fatalf("Client.PlaylistRemove failed: %s\n", err)
@@ -530,155 +401,6 @@ func attrsListEqualKey(a, b []Attrs, key string) bool {
 	return true
 }
 
-func TestPriority(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-	for _, tc := range []struct {
-		priority, start, end int
-		ok                   bool
-	}{
-		{255, 1, 1, true},
-		{255, 1, 1, true},
-		{256, 1, -1, false},
-		{-1, 1, 1, false},
-	} {
-		// if tc.ok is true,, err should be nil
-		err := cli.SetPriority(tc.priority, tc.start, tc.end)
-		if err != nil && tc.ok {
-			t.Errorf("Client.SetPriority failed: %s", err)
-		}
-		if err == nil && !tc.ok {
-			t.Errorf("Client.SetPriority succeeded when it should fail")
-		}
-	}
-}
-
-func TestPriorityID(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-	for _, tc := range []struct {
-		priority, id int
-		ok           bool
-	}{
-		{255, 1, true},
-		{255, 1, true},
-		{256, 1, false},
-		{-1, 1, false},
-		{1, -1, false},
-	} {
-		// if tc.ok is true,, err should be nil
-		err := cli.SetPriorityID(tc.priority, tc.id)
-		if err != nil && tc.ok {
-			t.Errorf("Client.SetPriorityID failed: %s", err)
-		}
-		if err == nil && !tc.ok {
-			t.Errorf("Client.SetPriorityID succeeded when it should fail")
-		}
-	}
-}
-
-func TestAddIDAtPosition(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	for _, uri := range []string{"song0001.ogg", "song0002.ogg"} {
-		if _, err := cli.AddID(uri, -1); err != nil {
-			t.Fatalf("Client.AddID(%q, -1) failed: %s", uri, err)
-		}
-	}
-	// Insert in the middle and at the beginning
-	if _, err := cli.AddID("song0003.ogg", 1); err != nil {
-		t.Fatalf("Client.AddID(1) failed: %s", err)
-	}
-	if _, err := cli.AddID("song0004.ogg", 0); err != nil {
-		t.Fatalf("Client.AddID(0) failed: %s", err)
-	}
-	// Position equal to the queue length appends
-	if _, err := cli.AddID("song0005.ogg", 4); err != nil {
-		t.Fatalf("Client.AddID(4) failed: %s", err)
-	}
-
-	attrs, err := cli.PlaylistInfo(-1, -1)
-	if err != nil {
-		t.Fatalf("Client.PlaylistInfo failed: %s", err)
-	}
-	var got []string
-	for _, a := range attrs {
-		got = append(got, a["file"])
-	}
-	want := []string{"song0004.ogg", "song0001.ogg", "song0003.ogg", "song0002.ogg", "song0005.ogg"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("queue = %v, want %v", got, want)
-	}
-}
-
-func TestAddIDFailures(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	for _, tc := range []struct {
-		name     string
-		uri      string
-		pos      int
-		wantCode ErrorCode
-	}{
-		{"invalid song", "no-such-song.ogg", -1, ErrorNoExist},
-		{"position beyond the end", "song0001.ogg", 1, ErrorArg},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			id, err := cli.AddID(tc.uri, tc.pos)
-			var mpdErr Error
-			if !errors.As(err, &mpdErr) || mpdErr.Code != tc.wantCode {
-				t.Errorf("Client.AddID(%q, %d) = %d, %v, want error code %d", tc.uri, tc.pos, id, err, tc.wantCode)
-			}
-		})
-	}
-
-	// MPD errors don't affect the connection, and nothing has been added
-	attrs, err := cli.PlaylistInfo(-1, -1)
-	if err != nil {
-		t.Fatalf("Client.PlaylistInfo failed: %s", err)
-	}
-	if len(attrs) != 0 {
-		t.Errorf("queue has %d songs after failed AddID calls, want none", len(attrs))
-	}
-}
-
-func TestAddIDAndDeleteID(t *testing.T) {
-	cli := localDial(t)
-	defer teardown(cli, t)
-
-	id1, err := cli.AddID("song0042.ogg", -1)
-	if err != nil {
-		t.Fatalf("Client.AddID failed: %s\n", err)
-	}
-	id2, err := cli.AddID("song0042.ogg", -1)
-	if err != nil {
-		t.Fatalf("Client.AddID failed: %s\n", err)
-	}
-	if id1 == id2 {
-		t.Fatalf("Client.AddID returned the same ID twice\n")
-	}
-
-	if err := cli.DeleteID(id1); err != nil {
-		t.Fatalf("Client.DeleteID failed: %s\n", err)
-	}
-	err = cli.DeleteID(id1)
-	if err == nil {
-		t.Fatalf("Client.DeleteID did not fail on second delete of an ID\n")
-	}
-	mpdErr, ok := err.(Error)
-	if !ok {
-		t.Fatalf("Client.DeleteID did not fail with an mpd.Error\n")
-	}
-	if mpdErr.Code != ErrorNoExist {
-		t.Fatalf("Unexpected error code: expected %d, got %d\n", ErrorNoExist, mpdErr.Code)
-	}
-	if err := cli.DeleteID(id2); err != nil {
-		t.Fatalf("Client.DeleteID failed: %s\n", err)
-	}
-}
-
 func TestResponseErrorHandling(t *testing.T) {
 	cli := localDial(t)
 	defer teardown(cli, t)
@@ -687,10 +409,8 @@ func TestResponseErrorHandling(t *testing.T) {
 		// “list” requires an argument
 		"in readList":      func() error { _, err := cli.Command("list").Strings("file"); return err },
 		"in readAttrsList": func() error { _, err := cli.PlaylistContents("does_not_exist"); return err },
-		"in readAttrs":     func() error { _, err := cli.ReadComments(""); return err },
-		"in readOKLine":    func() error { return cli.DeleteID(123) },
-		"in Update":        func() error { _, err := cli.Update(""); return err },
-		"in ListAllInfo":   func() error { _, err := cli.ListAllInfo(""); return err },
+		"in readAttrs":     func() error { _, err := cli.Update(""); return err },
+		"in readOKLine":    func() error { return cli.Delete(123, -1) },
 		"in ListInfo":      func() error { _, err := cli.ListInfo(""); return err },
 		"in List":          func() error { _, err := cli.List(""); return err },
 	} {
@@ -801,11 +521,13 @@ func TestErrorResponses(t *testing.T) {
 
 	// MPD reports the index of the failed command in a command list
 	cl := cli.BeginCommandList()
-	cl.Ping()
-	cl.DeleteID(12345)
+	cl.Next()
+	if err := cl.Delete(12345, -1); err != nil {
+		t.Fatalf("CommandList.Delete() = %v", err)
+	}
 	var mpdErr Error
-	if err := cl.End(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist || mpdErr.CommandListIndex != 1 {
-		t.Errorf("CommandList.End() = %#v, want ErrorNoExist at index 1", err)
+	if err := cl.End(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorArg || mpdErr.CommandListIndex != 1 {
+		t.Errorf("CommandList.End() = %#v, want ErrorArg at index 1", err)
 	}
 
 	// An empty command is an error too
@@ -855,11 +577,9 @@ func TestRangeFunctions_NegativeStart(t *testing.T) {
 		_, err := cli.PlaylistInfo(r.start, r.end)
 		check("Client.PlaylistInfo", err, !wholeQueue)
 		check("Client.Shuffle", cli.Shuffle(r.start, r.end), !wholeQueue)
-		check("Client.SetPriority", cli.SetPriority(1, r.start, r.end), true)
 		check("Client.Delete", cli.Delete(r.start, r.end), true)
 		check("Client.Move", cli.Move(r.start, r.end, 0), true)
 		check("CommandList.Shuffle", cl.Shuffle(r.start, r.end), !wholeQueue)
-		check("CommandList.SetPriority", cl.SetPriority(1, r.start, r.end), true)
 		check("CommandList.Delete", cl.Delete(r.start, r.end), true)
 		check("CommandList.Move", cl.Move(r.start, r.end, 0), true)
 	}
@@ -887,11 +607,7 @@ func TestShuffle(t *testing.T) {
 		}
 		return names
 	}
-	library, err := cli.GetFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range library[:3] {
+	for _, f := range libraryFiles(t, cli)[:3] {
 		if err := cli.Add(f); err != nil {
 			t.Fatal(err)
 		}

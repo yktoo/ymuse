@@ -59,15 +59,15 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 	defer teardown(c, t)
 
 	start := time.Now()
-	files, err := c.GetFiles()
+	files, err := c.List("file")
 	if err != nil {
-		t.Fatalf("GetFiles() failed: %v", err)
+		t.Fatalf(`List("file") failed: %v`, err)
 	}
 	if elapsed := time.Since(start); elapsed < 2*timeout {
-		t.Fatalf("GetFiles() took %v, the test needs it to exceed the timeout", elapsed)
+		t.Fatalf(`List("file") took %v, the test needs it to exceed the timeout`, elapsed)
 	}
 	if len(files) != 100 {
-		t.Errorf("GetFiles() returned %d files, want 100", len(files))
+		t.Errorf(`List("file") returned %d files, want 100`, len(files))
 	}
 }
 
@@ -112,7 +112,7 @@ func TestClient_ConcurrentCommandLists(t *testing.T) {
 		cl.Clear()
 		cl.Add("song0001.ogg")
 		cl.Add("song0002.ogg")
-		cl.Ping()
+		cl.Next()
 		if err := cl.End(); err != nil {
 			close(stop)
 			t.Fatalf("command list %d failed: %v", i, err)
@@ -162,8 +162,8 @@ func TestClient_CloseDuringCommandLists(t *testing.T) {
 	go func() {
 		for {
 			cl := c.BeginCommandList()
-			cl.Ping()
-			cl.Ping()
+			cl.Next()
+			cl.Next()
 			if err := cl.End(); err != nil {
 				done <- err
 				return
@@ -189,23 +189,6 @@ func TestClient_UnexpectedResponseKeepsConnection(t *testing.T) {
 		"Update with a bad job ID": func(c *Client) error { _, err := c.Update("bad-job-id"); return err },
 		"Update without job ID":    func(c *Client) error { _, err := c.Update("no-job-id"); return err },
 		"Rescan with a bad job ID": func(c *Client) error { _, err := c.Rescan("bad-job-id"); return err },
-		"AddID with a bad ID":      func(c *Client) error { _, err := c.AddID("song-with-bad-id", -1); return err },
-		"AddID without ID":         func(c *Client) error { _, err := c.AddID("song-without-id", -1); return err },
-		"command list with a bad ID": func(c *Client) error {
-			// The responses after the bad one must be read too
-			cl := c.BeginCommandList()
-			cl.AddID("song-with-bad-id", -1)
-			id := cl.AddID("song0001.ogg", -1)
-			st := cl.Status()
-			err := cl.End()
-			if v, e := id.Value(); e != nil || v < 0 {
-				t.Errorf("ID promise after the bad one = %v, %v, want an ID", v, e)
-			}
-			if a, e := st.Value(); e != nil || a["state"] == "" {
-				t.Errorf("Status promise after the bad ID = %v, %v, want a status", a, e)
-			}
-			return err
-		},
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {

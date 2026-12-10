@@ -5,7 +5,6 @@
 package mpd
 
 import (
-	"cmp"
 	"container/list"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ type cmdType uint
 const (
 	cmdNoReturn cmdType = iota
 	cmdAttrReturn
-	cmdIDReturn
 )
 
 type command struct {
@@ -43,9 +41,6 @@ func newPromisedAttrs() *PromisedAttrs {
 	return &PromisedAttrs{attrs: make(Attrs), computed: false}
 }
 
-// PromisedID is a promised identifier (to be) returned by MPD.
-type PromisedID int
-
 // Value returns the Attrs that were computed when CommandList.End was
 // called. Returns an error if CommandList.End has not yet been called.
 func (pa *PromisedAttrs) Value() (Attrs, error) {
@@ -55,24 +50,10 @@ func (pa *PromisedAttrs) Value() (Attrs, error) {
 	return pa.attrs, nil
 }
 
-// Value returns the ID that was computed when CommandList.End was
-// called. Returns an error if CommandList.End has not yet been called.
-func (pi *PromisedID) Value() (int, error) {
-	if *pi == -1 {
-		return -1, errors.New("value has not been computed yet")
-	}
-	return (int)(*pi), nil
-}
-
 // BeginCommandList creates a new CommandList structure using
 // this connection.
 func (c *Client) BeginCommandList() *CommandList {
 	return &CommandList{c, list.New()}
-}
-
-// Ping sends a no-op message to MPD. It's useful for keeping the connection alive.
-func (cl *CommandList) Ping() {
-	cl.cmdQ.PushBack(&command{"ping", nil, cmdNoReturn})
 }
 
 // CurrentSong returns information about the current song in the playlist.
@@ -117,30 +98,9 @@ func (cl *CommandList) Play(pos int) {
 	}
 }
 
-// PlayID plays the song identified by id. If id is negative, start playing
-// at the currect position in playlist.
-func (cl *CommandList) PlayID(id int) {
-	if id < 0 {
-		cl.cmdQ.PushBack(&command{"playid", nil, cmdNoReturn})
-	} else {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("playid %d", id), nil, cmdNoReturn})
-	}
-}
-
 // Previous plays previous song in the playlist.
 func (cl *CommandList) Previous() {
 	cl.cmdQ.PushBack(&command{"previous", nil, cmdNoReturn})
-}
-
-// Seek seeks to the position time (in seconds) of the song at playlist position pos.
-func (cl *CommandList) Seek(pos, time int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("seek %d %d", pos, time), nil, cmdNoReturn})
-}
-
-// SeekID is identical to Seek except the song is identified by it's id
-// (not position in playlist).
-func (cl *CommandList) SeekID(id, time int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("seekid %d %d", id, time), nil, cmdNoReturn})
 }
 
 // Stop stops playback.
@@ -193,21 +153,6 @@ func (cl *CommandList) Consume(consume bool) {
 // Playlist related functions
 //
 
-// SetPriority sets the priority of the songs at the positions given by start and end (see rangeArg).
-func (cl *CommandList) SetPriority(priority, start, end int) error {
-	arg, err := rangeArg(start, end)
-	if err != nil {
-		return err
-	}
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("prio %d %s", priority, arg), nil, cmdNoReturn})
-	return nil
-}
-
-// SetPriorityID sets the priority for the song identified by id.
-func (cl *CommandList) SetPriorityID(priority, id int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("prioid %d %d", priority, id), nil, cmdNoReturn})
-}
-
 // Delete deletes the songs at the positions given by start and end (see rangeArg) from the queue.
 func (cl *CommandList) Delete(start, end int) error {
 	arg, err := rangeArg(start, end)
@@ -216,11 +161,6 @@ func (cl *CommandList) Delete(start, end int) error {
 	}
 	cl.cmdQ.PushBack(&command{"delete " + arg, nil, cmdNoReturn})
 	return nil
-}
-
-// DeleteID deletes the song identified by id.
-func (cl *CommandList) DeleteID(id int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("deleteid %d", id), nil, cmdNoReturn})
 }
 
 // Move moves the songs at the positions given by start and end (see rangeArg) to position in the queue.
@@ -241,19 +181,6 @@ func (cl *CommandList) MoveID(songid, position int) {
 // Add adds the file/directory uri to playlist. Directories add recursively.
 func (cl *CommandList) Add(uri string) {
 	cl.cmdQ.PushBack(&command{fmt.Sprintf("add %s", quote(uri)), nil, cmdNoReturn})
-}
-
-// AddID adds the file/directory uri to playlist and returns the identity
-// id of the song added. If pos is zero or positive, the song is inserted at
-// position pos, otherwise it's appended.
-func (cl *CommandList) AddID(uri string, pos int) *PromisedID {
-	var id PromisedID = -1
-	if pos >= 0 {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("addid %s %d", quote(uri), pos), &id, cmdIDReturn})
-	} else {
-		cl.cmdQ.PushBack(&command{fmt.Sprintf("addid %s", quote(uri)), &id, cmdIDReturn})
-	}
-	return &id
 }
 
 // Clear clears the current playlist.
@@ -301,22 +228,6 @@ func (cl *CommandList) PlaylistLoad(name string, start, end int) {
 // by name.
 func (cl *CommandList) PlaylistAdd(name string, uri string) {
 	cl.cmdQ.PushBack(&command{fmt.Sprintf("playlistadd %s %s", quote(name), quote(uri)), nil, cmdNoReturn})
-}
-
-// PlaylistClear clears the specified playlist.
-func (cl *CommandList) PlaylistClear(name string) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("playlistclear %s", quote(name)), nil, cmdNoReturn})
-}
-
-// PlaylistDelete deletes the song at position pos from the specified playlist.
-func (cl *CommandList) PlaylistDelete(name string, pos int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("playlistdelete %s %d", quote(name), pos), nil, cmdNoReturn})
-}
-
-// PlaylistMove moves a song identified by id in a playlist identified by name
-// to the position pos.
-func (cl *CommandList) PlaylistMove(name string, id, pos int) {
-	cl.cmdQ.PushBack(&command{fmt.Sprintf("playlistmove %s %d %d", quote(name), id, pos), nil, cmdNoReturn})
 }
 
 // PlaylistRename renames the playlist identified by name to newName.
@@ -379,9 +290,7 @@ func (cl *CommandList) End() error {
 	cl.client.text.StartResponse(endID)
 	defer cl.client.text.EndResponse(endID)
 
-	// Get the responses back and check for errors. An unexpected response content doesn't stop reading: the remaining
-	// responses must be consumed anyway, to keep the connection in sync
-	var respErr error
+	// Get the responses back and check for errors
 	for e := cl.cmdQ.Front(); e != nil; e = e.Next() {
 		switch e.Value.(*command).typeOf {
 
@@ -399,18 +308,6 @@ func (cl *CommandList) End() error {
 			pa.attrs = a
 			pa.computed = true
 
-		case cmdIDReturn:
-			a, aErr := cl.client.readAttrs("list_OK")
-			if aErr != nil {
-				return aErr
-			}
-			rid, ridErr := parseID(a)
-			if ridErr != nil {
-				respErr = cmp.Or(respErr, ridErr)
-				continue
-			}
-			*(e.Value.(*command).promise.(*PromisedID)) = PromisedID(rid)
-
 		}
 	}
 
@@ -418,5 +315,5 @@ func (cl *CommandList) End() error {
 	if err := cl.client.readOKLine("OK"); err != nil {
 		return err
 	}
-	return respErr
+	return nil
 }
