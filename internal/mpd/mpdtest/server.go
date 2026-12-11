@@ -8,7 +8,6 @@ package mpdtest
 import (
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/textproto"
 	"slices"
@@ -20,14 +19,13 @@ import (
 	"time"
 )
 
-// attrs is a set of attributes returned by MPD.
-type attrs map[string]string
-
 // MPD's ACK error codes
 const (
-	accErrorArg     = 2
-	accErrorUnknown = 5
-	accErrorNoExist = 50
+	accErrorArg        = 2
+	accErrorUnknown    = 5
+	accErrorNoExist    = 50
+	accErrorPlayerSync = 55
+	accErrorExist      = 56
 )
 
 func unquote(line string, start int) (string, int) {
@@ -127,95 +125,100 @@ func (p *playlist) Append(q *playlist) {
 type server struct {
 	mu              sync.Mutex // Serialises command handling across connections
 	state           string
-	database        []attrs        // database of songs
+	database        []Song         // database of songs
 	index           map[string]int // maps URI to database index
 	playlists       map[string]*playlist
 	currentPlaylist *playlist
-	pos             int // in currentPlaylist
-	artwork         []byte
+	pos             int     // in currentPlaylist
+	elapsed         float64 // Position in the current song, in seconds
+	version         int     // Queue version, incremented on every change, as status reports in "playlist"
+	volume          int
+	options         map[string]string        // Values of the repeat, random, single and consume options
+	started         time.Time                // When the server started, for stats' uptime
+	artwork         []byte                   // Picture returned by albumart and readpicture
+	onLine          func(line string)        // Called with every request line received
 	idleMu          sync.Mutex               // Guards idleClients. Separate from mu, as commands emit changes
 	idleClients     map[*idleClient]struct{} // Idle state of every connection
 	idlers          atomic.Int32             // Number of connections waiting in idle
 	quit            chan struct{}            // Closed once the server is shut down
 }
 
-// Song is a library entry for the Library option: its URI and its tags, keyed by MPD tag name (Artist, Title…)
-type Song struct {
-	File string
-	Tags map[string]string
-}
-
-// newServer returns a fresh server state. Its database holds library, or if that's nil, 100 generated songs
+// newServer returns a fresh server state. Its database holds library, or if that's nil, the generated library
 func newServer(library []Song) *server {
+	if library == nil {
+		library = generatedLibrary()
+	}
 	s := &server{
 		state:           "stop",
-		database:        make([]attrs, 100),
-		index:           make(map[string]int, 100),
+		database:        library,
+		index:           make(map[string]int, len(library)),
 		playlists:       make(map[string]*playlist),
 		currentPlaylist: newPlaylist(),
-		pos:             0,
+		version:         1,
+		volume:          100,
+		options:         map[string]string{"repeat": "0", "random": "0", "single": "0", "consume": "0"},
+		started:         time.Now(),
 		artwork:         []byte{0x01, 0x02, 0x03, 0x04, 0x05},
 		idleClients:     make(map[*idleClient]struct{}),
 		quit:            make(chan struct{}),
 	}
-	if library != nil {
-		s.database = make([]attrs, len(library))
-		for i, song := range library {
-			s.database[i] = attrs{"file": song.File}
-			maps.Copy(s.database[i], song.Tags)
-			s.index[song.File] = i
-		}
-		return s
-	}
-	for i := 0; i < len(s.database); i++ {
-		s.database[i] = make(attrs, 5)
-		filename := fmt.Sprintf("song%04d.ogg", i)
-		s.database[i]["file"] = filename
-		s.index[filename] = i
-		// Tags for find: two genres, five artists, and every tenth song without an artist
-		s.database[i]["Genre"] = []string{"Rock", "Jazz"}[i%2]
-		if i%10 != 9 {
-			s.database[i]["Artist"] = fmt.Sprintf("Artist %d", i%5)
-		}
+	for i, song := range library {
+		s.index[song.File] = i
 	}
 	return s
 }
 
-// findTags lists the tags find and findadd accept, by their lowercase name
-var findTags = map[string]string{
-	"file":        "file",
-	"artist":      "Artist",
-	"albumartist": "AlbumArtist",
-	"album":       "Album",
-	"title":       "Title",
-	"track":       "Track",
-	"genre":       "Genre",
-	"date":        "Date",
-}
-
-// find returns the database indices of the songs matching all the tag/value pairs in args (the old, pre-filter
-// expression syntax), in database order. A missing tag matches an empty value. On error, it returns an ACK message
-func (s *server) find(args []string) (songs []int, errMsg string) {
-	if len(args) == 0 || len(args)%2 != 0 {
-		return nil, "incorrect arguments"
-	}
-	for i := 0; i < len(args); i += 2 {
-		tag, ok := findTags[strings.ToLower(args[i])]
-		if !ok {
-			return nil, "Unknown filter type: " + args[i]
-		}
-		args[i] = tag
+// find returns the database indices of the songs matching the filter in args (see parseFilter), in database order. On
+// error, it returns an ACK message
+func (s *server) find(args []string, fold bool) (songs []int, errMsg string) {
+	f, errMsg := parseFilter(args, fold)
+	if errMsg != "" {
+		return nil, errMsg
 	}
 	for i, song := range s.database {
-		match := true
-		for j := 0; j < len(args) && match; j += 2 {
-			match = song[args[j]] == args[j+1]
-		}
-		if match {
+		if f(song) {
 			songs = append(songs, i)
 		}
 	}
 	return songs, ""
+}
+
+// queueChanged records a change to the queue, as MPD does: it bumps the queue version and notifies idle clients
+func (s *server) queueChanged() {
+	s.version++
+	s.emit("playlist")
+}
+
+// writeQueueSong writes the song at position pos in the queue, with its position and ID
+func (s *server) writeQueueSong(p *textproto.Conn, pos int) {
+	writeSong(p, s.database[s.currentPlaylist.At(pos)])
+	printf(p, "Pos: %d", pos)
+	printf(p, "Id: %d", s.currentPlaylist.songs[pos].id)
+}
+
+// queuePosOfID returns the queue position of the song whose ID is id, or -1 if there's none
+func (s *server) queuePosOfID(id string) int {
+	n, err := strconv.Atoi(id)
+	if err != nil {
+		return -1
+	}
+	return slices.IndexFunc(s.currentPlaylist.songs, func(e playlistEntry) bool { return e.id == n })
+}
+
+// parseRange parses a position (POS) or a range (START:END) in a queue of n songs, as MPD's move and delete accept
+func parseRange(arg string, n int) (start, end int, ok bool) {
+	from, to, isRange := strings.Cut(arg, ":")
+	start, err := strconv.Atoi(from)
+	if err != nil {
+		return 0, 0, false
+	}
+	end = start + 1
+	if isRange {
+		if end, err = strconv.Atoi(to); err != nil {
+			return 0, 0, false
+		}
+	}
+	return start, end, start >= 0 && start < end && end <= n
 }
 
 // printf writes a response line to the client. A write error means the client is gone: it's ignored, as the next read
@@ -258,10 +261,36 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			ack("too few arguments")
 			return
 		}
-		if args[1] == "file" {
-			for _, a := range s.database {
-				printf(p, "file: %s", a["file"])
+		tag, ok := knownTags[strings.ToLower(args[1])]
+		if !ok || tag == "any" {
+			ack("Unknown tag type: %s", args[1])
+			return
+		}
+		songs := make([]int, len(s.database))
+		for i := range songs {
+			songs[i] = i
+		}
+		if len(args) > 2 {
+			var errMsg string
+			if songs, errMsg = s.find(args[2:], false); errMsg != "" {
+				ack("%s", errMsg)
+				return
 			}
+		}
+		if tag == "file" {
+			for _, i := range songs {
+				printf(p, "file: %s", s.database[i].File)
+			}
+			break
+		}
+		// Unique values, sorted, including an empty one for songs without the tag, as MPD does
+		var values []string
+		for _, i := range songs {
+			values = append(values, s.database[i].values(tag)...)
+		}
+		slices.Sort(values)
+		for _, v := range slices.Compact(values) {
+			printf(p, "%s: %s", tag, v)
 		}
 	case "lsinfo":
 		if len(args) < 2 || args[1] == "" {
@@ -269,7 +298,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			return
 		}
 		for _, a := range s.database {
-			printf(p, "file: %s", a["file"])
+			printf(p, "file: %s", a.File)
 			printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
 			printf(p, "Artist: Newcleus")
 			printf(p, "Title: Jam On It")
@@ -328,7 +357,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			return
 		}
 		for i := start; i < end; i++ {
-			printf(p, "file: %s", s.database[s.currentPlaylist.At(i)]["file"])
+			s.writeQueueSong(p, i)
 		}
 	case "listplaylistinfo":
 		if len(args) < 2 {
@@ -337,11 +366,11 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		}
 		pl, ok := s.playlists[args[1]]
 		if !ok {
-			ack("no such playlist")
+			ackWithCode(accErrorNoExist, "No such playlist")
 			return
 		}
 		for i := 0; i < pl.Len(); i++ {
-			printf(p, "file: %s", s.database[pl.At(i)]["file"])
+			writeSong(p, s.database[pl.At(i)])
 		}
 	case "playlistadd":
 		if len(args) != 3 {
@@ -351,71 +380,91 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		name, uri := args[1], args[2]
 		i, ok := s.index[uri]
 		if !ok {
-			ack("URI not found")
+			ackWithCode(accErrorNoExist, "No such directory")
 			return
 		}
 		if s.playlists[name] == nil {
 			s.playlists[name] = newPlaylist()
 		}
 		s.playlists[name].Add(i)
+		s.emit("stored_playlist")
 	case "rm":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
 			return
 		}
-		_, ok := s.playlists[args[1]]
-		if !ok {
-			ack("playlist not found")
+		if _, ok := s.playlists[args[1]]; !ok {
+			ackWithCode(accErrorNoExist, "No such playlist")
 			return
 		}
 		delete(s.playlists, args[1])
+		s.emit("stored_playlist")
 	case "rename":
 		if len(args) != 3 {
 			ack("wrong number of arguments")
 			return
 		}
 		oldVal, newVal := args[1], args[2]
-		_, ok := s.playlists[oldVal]
-		if !ok {
-			ack("playlist %s does not exist", oldVal)
+		if _, ok := s.playlists[oldVal]; !ok {
+			ackWithCode(accErrorNoExist, "No such playlist")
 			return
 		}
-		_, ok = s.playlists[newVal]
-		if ok {
-			ack("playlist %s already exists", newVal)
+		if _, ok := s.playlists[newVal]; ok {
+			ackWithCode(accErrorExist, "Playlist already exists")
 			return
 		}
 		s.playlists[newVal] = s.playlists[oldVal]
 		delete(s.playlists, oldVal)
+		s.emit("stored_playlist")
 	case "load":
-		if len(args) != 2 {
+		if len(args) < 2 || len(args) > 3 {
 			ack("wrong number of arguments")
 			return
 		}
 		pl, ok := s.playlists[args[1]]
 		if !ok {
-			ack("playlist %s does not exist", args[1])
+			ackWithCode(accErrorNoExist, "No such playlist")
 			return
 		}
-		s.currentPlaylist.Append(pl)
+		start, end := 0, pl.Len()
+		if len(args) == 3 {
+			if start, end, ok = parseRange(args[2], pl.Len()); !ok {
+				ack("Bad song index")
+				return
+			}
+		}
+		for i := start; i < end; i++ {
+			s.currentPlaylist.Add(pl.At(i))
+		}
+		s.queueChanged()
+	case "save":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		name := args[1]
+		if _, ok := s.playlists[name]; ok {
+			ackWithCode(accErrorExist, "Playlist already exists")
+			return
+		}
+		s.playlists[name] = newPlaylist()
+		s.playlists[name].Append(s.currentPlaylist)
+		s.emit("stored_playlist")
 	case "clear":
 		s.currentPlaylist.Clear()
-	case "find":
-		songs, errMsg := s.find(args[1:])
+		s.pos, s.state = 0, "stop"
+		s.queueChanged()
+	case "find", "search":
+		songs, errMsg := s.find(args[1:], args[0] == "search")
 		if errMsg != "" {
 			ack("%s", errMsg)
 			return
 		}
 		for _, i := range songs {
-			printf(p, "file: %s", s.database[i]["file"])
-			for _, tag := range slices.Sorted(maps.Keys(s.database[i])) {
-				if tag != "file" {
-					printf(p, "%s: %s", tag, s.database[i][tag])
-				}
-			}
+			writeSong(p, s.database[i])
 		}
-	case "findadd":
-		songs, errMsg := s.find(args[1:])
+	case "findadd", "searchadd":
+		songs, errMsg := s.find(args[1:], args[0] == "searchadd")
 		if errMsg != "" {
 			ack("%s", errMsg)
 			return
@@ -423,6 +472,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		for _, i := range songs {
 			s.currentPlaylist.Add(i)
 		}
+		s.queueChanged()
 	case "add":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
@@ -434,6 +484,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			return
 		}
 		s.currentPlaylist.Add(i)
+		s.queueChanged()
 	case "shuffle":
 		// Takes an optional position or range. Reverses the songs instead, so the order is predictable
 		start, end := 0, s.currentPlaylist.Len()
@@ -455,39 +506,76 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			}
 		}
 		slices.Reverse(s.currentPlaylist.songs[start:end])
-		s.emit("playlist")
+		s.queueChanged()
 	case "delete":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
 			return
 		}
-		i, err := strconv.Atoi(args[1])
-		if err != nil {
-			ack("invalid song position")
+		start, end, ok := parseRange(args[1], s.currentPlaylist.Len())
+		if !ok {
+			ack("Bad song index")
 			return
 		}
-		s.emit("playlist")
-		if i < 0 || i >= s.currentPlaylist.Len() {
-			ack("invalid song position")
-			return
-		}
-		s.currentPlaylist.Delete(i)
-	case "save":
+		s.currentPlaylist.songs = slices.Delete(s.currentPlaylist.songs, start, end)
+		s.queueChanged()
+	case "deleteid":
 		if len(args) != 2 {
 			ack("wrong number of arguments")
 			return
 		}
-		name := args[1]
-		_, ok := s.playlists[name]
-		if ok {
-			ack("playlist %s already exists", name)
+		pos := s.queuePosOfID(args[1])
+		if pos < 0 {
+			ackWithCode(accErrorNoExist, "No such song")
 			return
 		}
-		s.playlists[name] = newPlaylist()
-		s.playlists[name].Append(s.currentPlaylist)
+		s.currentPlaylist.Delete(pos)
+		s.queueChanged()
+	case "move":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		n := s.currentPlaylist.Len()
+		start, end, ok := parseRange(args[1], n)
+		to, err := strconv.Atoi(args[2])
+		if !ok || err != nil || to < 0 || to+end-start > n {
+			ack("Bad song index")
+			return
+		}
+		moved := slices.Clone(s.currentPlaylist.songs[start:end])
+		rest := slices.Delete(s.currentPlaylist.songs, start, end)
+		s.currentPlaylist.songs = slices.Insert(rest, to, moved...)
+		s.queueChanged()
+	case "moveid":
+		if len(args) != 3 {
+			ack("wrong number of arguments")
+			return
+		}
+		from := s.queuePosOfID(args[1])
+		if from < 0 {
+			ackWithCode(accErrorNoExist, "No such song")
+			return
+		}
+		to, err := strconv.Atoi(args[2])
+		if err != nil || to < 0 || to >= s.currentPlaylist.Len() {
+			ack("Bad song index")
+			return
+		}
+		entry := s.currentPlaylist.songs[from]
+		s.currentPlaylist.songs = slices.Insert(slices.Delete(s.currentPlaylist.songs, from, from+1), to, entry)
+		s.queueChanged()
 	case "play", "stop":
+		if args[0] == "play" && len(args) > 1 {
+			pos, err := strconv.Atoi(args[1])
+			if err != nil || pos < 0 || pos >= s.currentPlaylist.Len() {
+				ack("Bad song index")
+				return
+			}
+			s.pos = pos
+		}
 		s.emit("player")
-		s.state = args[0]
+		s.state, s.elapsed = args[0], 0
 	case "next":
 		s.emit("player")
 		if s.pos < 0 || s.pos >= s.currentPlaylist.Len() {
@@ -508,11 +596,90 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		s.pos--
 	case "pause":
 		if s.state != "stop" {
-			s.state = args[0]
+			s.state = "pause"
+			if len(args) > 1 && args[1] == "0" {
+				s.state = "play"
+			}
+			s.emit("player")
 		}
+	case "seekcur":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		t, err := strconv.ParseFloat(args[1], 64)
+		if err != nil {
+			ack("Number expected")
+			return
+		}
+		if s.state == "stop" {
+			ackWithCode(accErrorPlayerSync, "Not playing")
+			return
+		}
+		if strings.HasPrefix(args[1], "+") || strings.HasPrefix(args[1], "-") {
+			t += s.elapsed
+		}
+		s.elapsed = max(t, 0)
+		s.emit("player")
+	case "setvol":
+		if len(args) != 2 {
+			ack("wrong number of arguments")
+			return
+		}
+		v, err := strconv.Atoi(args[1])
+		if err != nil || v < 0 || v > 100 {
+			ack("Number too large: %s", args[1])
+			return
+		}
+		s.volume = v
+		s.emit("mixer")
+	case "repeat", "random", "single", "consume":
+		if len(args) != 2 || (args[1] != "0" && args[1] != "1" && !(args[1] == "oneshot" && args[0] != "random" && args[0] != "repeat")) {
+			ack("Boolean (0/1) expected: %s", strings.Join(args[1:], " "))
+			return
+		}
+		s.options[args[0]] = args[1]
+		s.emit("options")
 	case "status":
-		state := s.state
-		printf(p, "state: %s", state)
+		printf(p, "volume: %d", s.volume)
+		for _, name := range []string{"repeat", "random", "single", "consume"} {
+			printf(p, "%s: %s", name, s.options[name])
+		}
+		printf(p, "playlist: %d", s.version)
+		printf(p, "playlistlength: %d", s.currentPlaylist.Len())
+		printf(p, "state: %s", s.state)
+		if s.state != "stop" && s.pos < s.currentPlaylist.Len() {
+			song := s.database[s.currentPlaylist.At(s.pos)]
+			printf(p, "song: %d", s.pos)
+			printf(p, "songid: %d", s.currentPlaylist.songs[s.pos].id)
+			printf(p, "time: %d:%d", int(s.elapsed), song.Duration)
+			printf(p, "elapsed: %.3f", s.elapsed)
+			printf(p, "bitrate: 0")
+			printf(p, "duration: %d.000", song.Duration)
+		}
+	case "stats":
+		var artists, albums []string
+		playtime := 0
+		for _, song := range s.database {
+			for _, t := range song.Tags {
+				switch t.Name {
+				case "Artist":
+					artists = append(artists, t.Value)
+				case "Album":
+					albums = append(albums, t.Value)
+				}
+			}
+			playtime += song.Duration
+		}
+		slices.Sort(artists)
+		slices.Sort(albums)
+		printf(p, "uptime: %d", int(time.Since(s.started).Seconds()))
+		printf(p, "playtime: 0")
+		printf(p, "artists: %d", len(slices.Compact(artists)))
+		printf(p, "albums: %d", len(slices.Compact(albums)))
+		printf(p, "songs: %d", len(s.database))
+		printf(p, "db_playtime: %d", playtime)
+		printf(p, "db_update: %d", s.started.Unix())
 	case "update", "rescan":
 		if len(args) < 2 || args[1] == "" {
 			ack("too few arguments")
@@ -532,7 +699,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		if s.pos >= s.currentPlaylist.Len() {
 			s.pos = 0
 		}
-		printf(p, "file: %s", s.database[s.currentPlaylist.At(s.pos)]["file"])
+		s.writeQueueSong(p, s.pos)
 	case "albumart":
 		if len(args) < 2 || len(args) > 3 {
 			ack("wrong number of arguments")
@@ -640,6 +807,7 @@ func (s *server) readRequest(p *textproto.Conn) (*request, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.onLine(line)
 	args := parseArgs(line)
 	if len(args) == 0 {
 		return &request{typ: simple, args: args}, nil
@@ -652,6 +820,7 @@ func (s *server) readRequest(p *textproto.Conn) (*request, error) {
 			if err != nil {
 				return nil, err
 			}
+			s.onLine(line)
 			args = parseArgs(line)
 			if len(args) > 0 && args[0] == "command_list_end" {
 				break
@@ -783,9 +952,12 @@ var knownSubsystems = []string{
 	"options",
 }
 
-// Server is a fake MPD server listening on a local TCP port. It emulates a small library, the queue, playlists,
-// outputs and idle, and allows to simulate failures: a server that never responds (Silent), a server that
-// stops responding (Stall) and a server that dies (Kill).
+// Server is a fake MPD server listening on a local TCP port. It emulates a library (see Library) with find, search,
+// list and filter expressions, the queue with positions and IDs, stored playlists, status, stats, options, volume,
+// outputs and idle events, as checked against a real MPD by the contract tests of package mpd. It logs the requests it
+// receives (Commands), and allows to simulate failures: a server that never responds (Silent), a server that stops
+// responding (Stall) and a server that dies (Kill). Playback is only a state: next and previous don't fail while
+// stopped, as MPD's do.
 type Server struct {
 	silent     bool            // Whether to accept connections without ever responding
 	password   string          // Password required to run commands, if any
@@ -801,6 +973,7 @@ type Server struct {
 	conns   map[net.Conn]struct{} // Open connections
 	stalled chan struct{}         // Closed when the server isn't stalled anymore; nil if not stalled
 	accepts int                   // Number of connections accepted, including refused ones
+	lines   []string              // Request lines received, across runs
 }
 
 // Option configures a Server.
@@ -901,6 +1074,11 @@ func (f *Server) run() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.srv, f.conns = newServer(f.library), map[net.Conn]struct{}{}
+	f.srv.onLine = func(line string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.lines = append(f.lines, line)
+	}
 }
 
 func (f *Server) accept(ln net.Listener) {
@@ -1000,6 +1178,14 @@ func (f *Server) Notify(subsystem string) {
 	if s != nil {
 		s.emit(subsystem)
 	}
+}
+
+// Commands returns the request lines the server received from all connections so far, in order, exactly as sent:
+// commands with their quoted arguments, including command list delimiters, idle and noidle.
+func (f *Server) Commands() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.lines)
 }
 
 // Stall makes the server stop responding to requests (but keep reading them) until Unstall is called.

@@ -49,6 +49,7 @@ var contractLibrary = []contractTrack{
 		{"Artist", `AC\DC`}, {"Title", `Say "hi"`}, {"Album", "Live (1977)"}, {"Genre", "Rock"}, {"Date", "1980-07-25"}, {"Track", "3"}}},
 	{`rock/Guns N' Roses - It's So Easy.flac`, 203, [][2]string{
 		{"Artist", "Guns N' Roses"}, {"Title", "It's So Easy"}, {"Album", "Appetite"}, {"Genre", "Rock"}, {"Date", "1987"}, {"Track", "1"}}},
+	{"rock/no artist.flac", 9, [][2]string{{"Title", "Nameless"}, {"Genre", "Rock"}}},
 	{`rock/back\slash "quoted".flac`, 7, [][2]string{
 		{"Artist", `Back"slash\`}, {"Title", "Edge"}, {"Album", "Edges"}, {"Genre", "Rock"}}},
 	{"world/Мумий Тролль - Утекай.flac", 236, [][2]string{
@@ -123,8 +124,7 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "find by a tag with several values",
-		fakeGap: "a song has a single value per tag",
+		name: "find by a tag with several values",
 		run: func(t *testing.T, env contractEnv) {
 			want := []string{"world/duet.flac"}
 			for _, artist := range []string{"One", "Two"} {
@@ -184,8 +184,7 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "list tag values with a filter",
-		fakeGap: "list supports only the file tag, without filters",
+		name: "list tag values with a filter",
 		run: func(t *testing.T, env contractEnv) {
 			for _, tt := range []struct {
 				args []string
@@ -196,6 +195,8 @@ var contractCases = []contractCase{
 				{[]string{"Title", "Album", "Морская"}, []string{"Утекай ♫"}},
 				{[]string{"Album", "Genre", "World"}, []string{"Pairs", "Морская"}},
 				{[]string{"Artist", "Album", "Pairs"}, []string{"One", "Two"}},
+				{[]string{"Artist", "Genre", "Rock"}, []string{"", `AC\DC`, `Back"slash\`, "Guns N' Roses"}},
+				{[]string{"Genre", "(Artist == \"One\")"}, []string{"World"}},
 			} {
 				got, err := env.c.List(tt.args...)
 				if err != nil {
@@ -210,8 +211,7 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "search with escaped filter expressions",
-		fakeGap: "no search command",
+		name: "search with escaped filter expressions",
 		run: func(t *testing.T, env contractEnv) {
 			for _, tt := range []struct {
 				filter string
@@ -236,8 +236,7 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "playlistinfo fields",
-		fakeGap: "playlistinfo returns only the file",
+		name: "playlistinfo fields",
 		run: func(t *testing.T, env contractEnv) {
 			tr := contractLibrary[0]
 			if err := env.c.Add(tr.file); err != nil {
@@ -259,8 +258,7 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "status fields",
-		fakeGap: "status returns only the state",
+		name: "status fields",
 		run: func(t *testing.T, env contractEnv) {
 			for _, tr := range contractLibrary[:2] {
 				if err := env.c.Add(tr.file); err != nil {
@@ -282,18 +280,300 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "idle reports queue changes",
-		fakeGap: "add doesn't emit the playlist subsystem",
+		name: "idle reports changes by subsystem",
 		run: func(t *testing.T, env contractEnv) {
-			w, err := testDialer.Watch(context.Background(), env.network, env.addr, "playlist")
+			c, file := env.c, contractLibrary[0].file
+			for _, tt := range []struct {
+				name, subsystem string
+				action          func() error
+			}{
+				{"add", "playlist", func() error { return c.Add(file) }},
+				{"move", "playlist", func() error {
+					if err := c.Add(file); err != nil {
+						return err
+					}
+					return c.Move(0, 1, 1)
+				}},
+				{"clear", "playlist", c.Clear},
+				{"findadd", "playlist", func() error {
+					cl := c.BeginCommandList()
+					cl.FindAdd("Genre", "World")
+					return cl.End()
+				}},
+				{"save", "stored_playlist", func() error { return c.PlaylistSave("contract idle") }},
+				{"rm", "stored_playlist", func() error { return c.PlaylistRemove("contract idle") }},
+				{"setvol", "mixer", func() error { return c.SetVolume(30) }},
+				{"random", "options", func() error { return c.Random(true) }},
+				{"random off", "options", func() error { return c.Random(false) }},
+			} {
+				t.Run(tt.name, func(t *testing.T) {
+					w, err := testDialer.Watch(context.Background(), env.network, env.addr, tt.subsystem)
+					if err != nil {
+						t.Fatalf("Watch() error = %v", err)
+					}
+					defer teardown(w, t)
+					if err := tt.action(); err != nil {
+						t.Fatalf("%s error = %v", tt.name, err)
+					}
+					wantEvent(t, w, tt.subsystem)
+				})
+			}
+		},
+	},
+	{
+		name: "find and search with filter expressions",
+		run: func(t *testing.T, env contractEnv) {
+			for _, tt := range []struct {
+				search bool
+				args   []string
+				want   []string
+			}{
+				{false, []string{`(Artist == "AC\\DC")`}, []string{`rock/AC\DC - Live.flac`}},
+				{false, []string{`(Artist == "ac\\dc")`}, nil},
+				{true, []string{`(Artist == "ac\\dc")`}, []string{`rock/AC\DC - Live.flac`}},
+				{false, []string{`((Genre == "Rock") AND (Artist != "AC\\DC"))`}, contractFiles(func(tr contractTrack) bool {
+					return tr.tag("Genre") == "Rock" && tr.tag("Artist") != `AC\DC`
+				})},
+				{false, []string{"Artist", ""}, []string{"rock/no artist.flac"}},
+				{true, []string{"Title", "EASY"}, []string{"rock/Guns N' Roses - It's So Easy.flac"}},
+				{true, []string{`(any contains "flac")`}, nil},
+				{true, []string{`(file contains "duet")`}, []string{"world/duet.flac"}},
+			} {
+				find := env.c.Find
+				if tt.search {
+					find = env.c.Search
+				}
+				attrs, err := find(tt.args...)
+				if err != nil {
+					t.Errorf("find/search(%q) error = %v", tt.args, err)
+					continue
+				}
+				if got := attrsFiles(attrs); !slices.Equal(got, tt.want) {
+					t.Errorf("search %v (%q) files = %q, want %q", tt.search, tt.args, got, tt.want)
+				}
+			}
+			var mpdErr Error
+			if _, err := env.c.Search(`(Foo contains "x")`); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorArg {
+				t.Errorf("Search() with an unknown tag = %#v, want ErrorArg", err)
+			}
+		},
+	},
+	{
+		name: "queue edits by position and ID",
+		run: func(t *testing.T, env contractEnv) {
+			files := make([]string, 4)
+			for i := range files {
+				files[i] = contractLibrary[i].file
+				if err := env.c.Add(files[i]); err != nil {
+					t.Fatalf("Add() error = %v", err)
+				}
+			}
+			queue := func() (got []string, ids []int) {
+				t.Helper()
+				attrs, err := env.c.PlaylistInfo(-1, -1)
+				if err != nil {
+					t.Fatalf("PlaylistInfo() error = %v", err)
+				}
+				for i, a := range attrs {
+					if a["Pos"] != strconv.Itoa(i) {
+						t.Errorf("song %d has Pos %q", i, a["Pos"])
+					}
+					id, _ := strconv.Atoi(a["Id"])
+					got, ids = append(got, a["file"]), append(ids, id)
+				}
+				return
+			}
+			check := func(step string, want ...int) []int {
+				t.Helper()
+				got, ids := queue()
+				var wantFiles []string
+				for _, i := range want {
+					wantFiles = append(wantFiles, files[i])
+				}
+				if !slices.Equal(got, wantFiles) {
+					t.Errorf("after %s, queue = %q, want %q", step, got, wantFiles)
+				}
+				return ids
+			}
+			if err := env.c.Move(0, 2, 1); err != nil {
+				t.Fatalf("Move(0, 2, 1) error = %v", err)
+			}
+			ids := check("move 0:2 1", 2, 0, 1, 3)
+			if err := env.c.MoveID(ids[3], 0); err != nil {
+				t.Fatalf("MoveID() error = %v", err)
+			}
+			ids = check("moveid", 3, 2, 0, 1)
+			if err := env.c.Command("deleteid %d", ids[1]).OK(); err != nil {
+				t.Fatalf("deleteid error = %v", err)
+			}
+			check("deleteid", 3, 0, 1)
+			if err := env.c.Delete(1, 3); err != nil {
+				t.Fatalf("Delete(1, 3) error = %v", err)
+			}
+			check("delete 1:3", 3)
+
+			// Errors
+			var mpdErr Error
+			if err := env.c.Move(3, 4, 0); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorArg {
+				t.Errorf("Move() beyond the queue = %#v, want ErrorArg", err)
+			}
+			if err := env.c.MoveID(99999, 0); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf("MoveID() of a missing ID = %#v, want ErrorNoExist", err)
+			}
+			if err := env.c.Command("deleteid 99999").OK(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf("deleteid of a missing ID = %#v, want ErrorNoExist", err)
+			}
+		},
+	},
+	{
+		name: "options and volume",
+		run: func(t *testing.T, env contractEnv) {
+			c := env.c
+			status := func() Attrs {
+				t.Helper()
+				st, err := c.Status()
+				if err != nil {
+					t.Fatalf("Status() error = %v", err)
+				}
+				return st
+			}
+			for _, on := range []bool{true, false} {
+				for name, set := range map[string]func(bool) error{"repeat": c.Repeat, "random": c.Random, "single": c.Single, "consume": c.Consume} {
+					if err := set(on); err != nil {
+						t.Fatalf("%s(%v) error = %v", name, on, err)
+					}
+				}
+				want := map[bool]string{true: "1", false: "0"}[on]
+				st := status()
+				for _, name := range []string{"repeat", "random", "single", "consume"} {
+					if st[name] != want {
+						t.Errorf("after setting options to %v, status %s = %q", on, name, st[name])
+					}
+				}
+			}
+			if err := c.SetVolume(42); err != nil {
+				t.Fatalf("SetVolume(42) error = %v", err)
+			}
+			if v := status()["volume"]; v != "42" {
+				t.Errorf("volume = %q, want 42", v)
+			}
+			var mpdErr Error
+			if err := c.SetVolume(101); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorArg {
+				t.Errorf("SetVolume(101) = %#v, want ErrorArg", err)
+			}
+			if err := c.Command("random 2").OK(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorArg {
+				t.Errorf("random 2 = %#v, want ErrorArg", err)
+			}
+			if err := c.SeekCur(time.Second, false); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorPlayerSync {
+				t.Errorf("SeekCur() while stopped = %#v, want ErrorPlayerSync", err)
+			}
+		},
+	},
+	{
+		name: "stored playlists",
+		run: func(t *testing.T, env contractEnv) {
+			c := env.c
+			const name, renamed = `contract "list"`, "contract ✓"
+			for _, tr := range contractLibrary[:2] {
+				if err := c.Add(tr.file); err != nil {
+					t.Fatalf("Add() error = %v", err)
+				}
+			}
+			if err := c.PlaylistSave(name); err != nil {
+				t.Fatalf("PlaylistSave() error = %v", err)
+			}
+			var mpdErr Error
+			if err := c.PlaylistSave(name); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorExist {
+				t.Errorf("PlaylistSave() of an existing name = %#v, want ErrorExist", err)
+			}
+			if err := c.PlaylistAdd(name, contractLibrary[2].file); err != nil {
+				t.Fatalf("PlaylistAdd() error = %v", err)
+			}
+			if err := c.PlaylistRename(name, renamed); err != nil {
+				t.Fatalf("PlaylistRename() error = %v", err)
+			}
+			attrs, err := c.PlaylistContents(renamed)
 			if err != nil {
-				t.Fatalf("Watch() error = %v", err)
+				t.Fatalf("PlaylistContents() error = %v", err)
 			}
-			defer teardown(w, t)
-			if err := env.c.Add(contractLibrary[0].file); err != nil {
-				t.Fatalf("Add() error = %v", err)
+			want := []string{contractLibrary[0].file, contractLibrary[1].file, contractLibrary[2].file}
+			got := make([]string, len(attrs))
+			for i, a := range attrs {
+				got[i] = a["file"]
 			}
-			wantEvent(t, w, "playlist")
+			if !slices.Equal(got, want) {
+				t.Errorf("PlaylistContents() files = %q, want %q", got, want)
+			}
+			lists, err := c.ListPlaylists()
+			if err != nil {
+				t.Fatalf("ListPlaylists() error = %v", err)
+			}
+			if !slices.ContainsFunc(lists, func(a Attrs) bool { return a["playlist"] == renamed }) ||
+				slices.ContainsFunc(lists, func(a Attrs) bool { return a["playlist"] == name }) {
+				t.Errorf("ListPlaylists() = %v, want %q and not %q", lists, renamed, name)
+			}
+			if err := c.Clear(); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.PlaylistLoad(renamed, -1, -1); err != nil {
+				t.Fatalf("PlaylistLoad() error = %v", err)
+			}
+			if queue, err := c.PlaylistInfo(-1, -1); err != nil || len(queue) != 3 {
+				t.Errorf("queue after PlaylistLoad() = %v, %v, want 3 songs", queue, err)
+			}
+			if err := c.PlaylistLoad(renamed, 1, 3); err != nil {
+				t.Fatalf("PlaylistLoad(1, 3) error = %v", err)
+			}
+			if queue, err := c.PlaylistInfo(3, -1); err != nil || len(queue) != 1 || queue[0]["file"] != want[1] {
+				t.Errorf("song 3 after PlaylistLoad(1, 3) = %v, %v, want %q", queue, err, want[1])
+			}
+			if queue, err := c.PlaylistInfo(-1, -1); err != nil || len(queue) != 5 {
+				t.Errorf("queue after PlaylistLoad(1, 3) = %d songs, %v, want 5", len(queue), err)
+			}
+			if err := c.PlaylistRemove(renamed); err != nil {
+				t.Fatalf("PlaylistRemove() error = %v", err)
+			}
+			if err := c.PlaylistRemove(renamed); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf("PlaylistRemove() of a missing playlist = %#v, want ErrorNoExist", err)
+			}
+		},
+	},
+	{
+		name: "stats",
+		run: func(t *testing.T, env contractEnv) {
+			st, err := env.c.Stats()
+			if err != nil {
+				t.Fatalf("Stats() error = %v", err)
+			}
+			artists, albums := map[string]bool{}, map[string]bool{}
+			playtime := 0
+			for _, tr := range contractLibrary {
+				for _, kv := range tr.tags {
+					switch kv[0] {
+					case "Artist":
+						artists[kv[1]] = true
+					case "Album":
+						albums[kv[1]] = true
+					}
+				}
+				playtime += tr.secs
+			}
+			want := map[string]string{
+				"songs":       strconv.Itoa(len(contractLibrary)),
+				"artists":     strconv.Itoa(len(artists)),
+				"albums":      strconv.Itoa(len(albums)),
+				"db_playtime": strconv.Itoa(playtime),
+			}
+			for key, v := range want {
+				if st[key] != v {
+					t.Errorf("Stats() %s = %q, want %q", key, st[key], v)
+				}
+			}
+			for _, key := range []string{"uptime", "playtime", "db_update"} {
+				if _, ok := st[key]; !ok {
+					t.Errorf("Stats() lacks %q: %v", key, st)
+				}
+			}
 		},
 	},
 	{
@@ -328,9 +608,9 @@ func TestContract(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		songs := make([]mpdtest.Song, len(contractLibrary))
 		for i, tr := range contractLibrary {
-			songs[i] = mpdtest.Song{File: tr.file, Tags: map[string]string{}}
+			songs[i] = mpdtest.Song{File: tr.file, Duration: tr.secs}
 			for _, kv := range tr.tags {
-				songs[i].Tags[kv[0]] = kv[1] // A repeated tag keeps its last value
+				songs[i].Tags = append(songs[i].Tags, mpdtest.Tag{Name: kv[0], Value: kv[1]})
 			}
 		}
 		srv := mpdtest.New(t, mpdtest.Library(songs...))
@@ -390,6 +670,10 @@ func startRealMPD(t *testing.T) (network, addr string) {
 		}
 	}
 
+	if err := os.Mkdir(filepath.Join(dir, "playlists"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	// Find a free port. Another process could grab it before MPD binds it, which only makes the test fail
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -402,14 +686,16 @@ func startRealMPD(t *testing.T) (network, addr string) {
 	conf := filepath.Join(dir, "mpd.conf")
 	confText := fmt.Sprintf(`music_directory %q
 db_file %q
+playlist_directory %q
 bind_to_address "127.0.0.1"
 port "%s"
 zeroconf_enabled "no"
 audio_output {
 	type "null"
 	name "null"
+	mixer_type "software"
 }
-`, musicDir, filepath.Join(dir, "db"), port)
+`, musicDir, filepath.Join(dir, "db"), filepath.Join(dir, "playlists"), port)
 	if err := os.WriteFile(conf, []byte(confText), 0o644); err != nil {
 		t.Fatal(err)
 	}
