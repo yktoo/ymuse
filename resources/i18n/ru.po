@@ -252,6 +252,9 @@ msgstr "Не удалось добавить плейлист к очереди"
 msgid "Failed to add stream to the queue"
 msgstr "Не удалось добавить поток к очереди"
 
+msgid "Failed to add track(s) to the queue"
+msgstr "Не удалось добавить трек(и) к очереди"
+
 msgid "Failed to clear the queue"
 msgstr "Не удалось очистить очередь"
 
@@ -288,6 +291,9 @@ msgstr "Не удалось переименовать плейлист"
 msgid "Failed to retrieve information from MPD"
 msgstr "Не удалось получить информацию от MPD"
 
+msgid "Failed to seek in the current track"
+msgstr "Не удалось перемотать текущий трек"
+
 msgid "Failed to shuffle the queue"
 msgstr "Не удалось перемешать очередь"
 
@@ -299,6 +305,9 @@ msgstr "Не удалось перейти к предыдущему треку"
 
 msgid "Failed to sort the queue"
 msgstr "Не удалось сортировать очередь"
+
+msgid "Failed to start playback"
+msgstr "Не удалось начать воспроизведение"
 
 msgid "Failed to stop playback"
 msgstr "Не удалось остановить воспроизведение"
@@ -493,6 +502,12 @@ msgstr "Плейлисты"
 
 msgid "Port:"
 msgstr "Порт:"
+
+msgid "Pos"
+msgstr "Поз."
+
+msgid "Position"
+msgstr "Позиция"
 
 msgid "Preferences"
 msgstr "Настройки"

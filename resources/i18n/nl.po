@@ -248,6 +248,9 @@ msgstr "Het is niet gelukt om de afspeellijst aan de wachtrij toe te voegen"
 msgid "Failed to add stream to the queue"
 msgstr "Het is niet gelukt om de stream aan de wachtrij toe te voegen"
 
+msgid "Failed to add track(s) to the queue"
+msgstr "Het is niet gelukt om de track(s) aan de wachtrij toe te voegen"
+
 msgid "Failed to clear the queue"
 msgstr "Het is niet gelukt om de wachtrij te legen"
 
@@ -284,6 +287,9 @@ msgstr "Het is niet gelukt om de afspeellijst te hernoemen"
 msgid "Failed to retrieve information from MPD"
 msgstr "Het is niet gelukt om gegevens bij MPD op te halen"
 
+msgid "Failed to seek in the current track"
+msgstr "Het is niet gelukt om in de huidige track te spoelen"
+
 msgid "Failed to shuffle the queue"
 msgstr "Het is niet gelukt om de wachtrij te schudden"
 
@@ -295,6 +301,9 @@ msgstr "Het is niet gelukt om naar de vorige track te schakelen"
 
 msgid "Failed to sort the queue"
 msgstr "Het is niet gelukt om de wachtrij te sorteren"
+
+msgid "Failed to start playback"
+msgstr "Het is niet gelukt om het afspelen te starten"
 
 msgid "Failed to stop playback"
 msgstr "Het is niet gelukt om het afspelen te stoppen"
@@ -487,6 +496,12 @@ msgstr "Afspeellijsten"
 
 msgid "Port:"
 msgstr "Port:"
+
+msgid "Pos"
+msgstr "Pos."
+
+msgid "Position"
+msgstr "Positie"
 
 msgid "Preferences"
 msgstr "Instellingen"

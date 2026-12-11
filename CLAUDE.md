@@ -56,4 +56,4 @@ Light/dark variant follows the XDG Settings portal (`org.freedesktop.appearance 
 
 ### i18n
 
-User-visible strings in Go go through `glib.Local(...)`; Glade strings are marked translatable in the `.glade` files. Translations are `resources/i18n/*.po`; the compiled `generated/` directory is build output from `go generate`.
+User-visible strings in Go go through `glib.Local(...)`; Glade strings are marked translatable in the `.glade` files. Translations are `resources/i18n/*.po`; the compiled `generated/` directory is build output from `go generate`. `update-pot` extracts Glade strings only, so a new Go string must be added to `ymuse.pot` (and the `.po` files) by hand, keeping them sorted by msgid; `TestI18n_GoStringsInPot` (`i18n_test.go`) fails on any `glib.Local` string missing from the template, and `TestI18n_Translations` fails on `.po` messages the template lacks and logs what each translation is missing.

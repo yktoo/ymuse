@@ -247,6 +247,9 @@ msgstr ""
 msgid "Failed to add stream to the queue"
 msgstr ""
 
+msgid "Failed to add track(s) to the queue"
+msgstr ""
+
 msgid "Failed to clear the queue"
 msgstr ""
 
@@ -283,6 +286,9 @@ msgstr ""
 msgid "Failed to retrieve information from MPD"
 msgstr ""
 
+msgid "Failed to seek in the current track"
+msgstr ""
+
 msgid "Failed to shuffle the queue"
 msgstr ""
 
@@ -293,6 +299,9 @@ msgid "Failed to skip to previous track"
 msgstr ""
 
 msgid "Failed to sort the queue"
+msgstr ""
+
+msgid "Failed to start playback"
 msgstr ""
 
 msgid "Failed to stop playback"
@@ -485,6 +494,12 @@ msgid "Playlists"
 msgstr ""
 
 msgid "Port:"
+msgstr ""
+
+msgid "Pos"
+msgstr ""
+
+msgid "Position"
 msgstr ""
 
 msgid "Preferences"

@@ -213,6 +213,9 @@ msgstr "プレイリストをキューへ追加できませんでした"
 msgid "Failed to add stream to the queue"
 msgstr "ラジオ配信をキューへ追加できませんでした"
 
+msgid "Failed to add track(s) to the queue"
+msgstr "トラックをキューへ追加できませんでした"
+
 msgid "Failed to clear the queue"
 msgstr "キューの消去に失敗しました"
 
@@ -237,6 +240,9 @@ msgstr "プレイリストの名前を変更できませんでした"
 msgid "Failed to retrieve information from MPD"
 msgstr "MPDサーバから情報を取得できませんでした"
 
+msgid "Failed to seek in the current track"
+msgstr "現在のトラック内でシークできませんでした"
+
 msgid "Failed to shuffle the queue"
 msgstr "キューをシャッフルできませんでした"
 
@@ -248,6 +254,9 @@ msgstr "前のトラックへ移動できませんでした"
 
 msgid "Failed to sort the queue"
 msgstr "キューの整列に失敗しました"
+
+msgid "Failed to start playback"
+msgstr "再生を開始できませんでした"
 
 msgid "Failed to stop playback"
 msgstr "停止できませんでした"
@@ -423,6 +432,12 @@ msgstr "プレイリスト"
 
 msgid "Port:"
 msgstr "ポート:"
+
+msgid "Pos"
+msgstr "位置"
+
+msgid "Position"
+msgstr "位置"
 
 msgid "Preferences"
 msgstr "設定"

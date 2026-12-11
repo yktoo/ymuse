@@ -248,6 +248,9 @@ msgstr "Wiedergabeliste zur Warteschlange hinzufügen fehlgeschlagen"
 msgid "Failed to add stream to the queue"
 msgstr "Stream zur Warteschlange hinzufügen fehlgeschlagen"
 
+msgid "Failed to add track(s) to the queue"
+msgstr "Stück(e) zur Warteschlange hinzufügen fehlgeschlagen"
+
 msgid "Failed to clear the queue"
 msgstr "Warteliste leeren fehlgeschlagen"
 
@@ -284,6 +287,9 @@ msgstr "Umbenennen der Wiedergabeliste fehlgeschlagen"
 msgid "Failed to retrieve information from MPD"
 msgstr "Informationen von MPD abrufen fehlgeschlagen"
 
+msgid "Failed to seek in the current track"
+msgstr "Springen im aktuellen Stück fehlgeschlagen"
+
 msgid "Failed to shuffle the queue"
 msgstr "Mischen der Wiedergabeliste fehlgeschlagen"
 
@@ -295,6 +301,9 @@ msgstr "Überspringen von vorigem Stück fehlgeschlagen"
 
 msgid "Failed to sort the queue"
 msgstr "Sortierung der Warteschlange fehlgeschlagen"
+
+msgid "Failed to start playback"
+msgstr "Wiedergabe starten fehlgeschlagen"
 
 msgid "Failed to stop playback"
 msgstr "Wiedergabe anhalten fehlgeschlagen"
@@ -489,6 +498,12 @@ msgstr "Wiedergabelisten"
 
 msgid "Port:"
 msgstr "Port:"
+
+msgid "Pos"
+msgstr "Pos."
+
+msgid "Position"
+msgstr "Position"
 
 msgid "Preferences"
 msgstr "Einstellungen"
