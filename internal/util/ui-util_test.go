@@ -104,9 +104,7 @@ func TestFinalizeOnMainLoop(t *testing.T) {
 	// Collect garbage in the background until the test is over
 	done := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			select {
 			case <-done:
@@ -115,13 +113,13 @@ func TestFinalizeOnMainLoop(t *testing.T) {
 				runtime.GC()
 			}
 		}
-	}()
+	})
 	defer wg.Wait()
 	defer close(done)
 
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 		ClearChildren(listBox.Container)
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			check, err := gtk.CheckButtonNew()
 			if err != nil {
 				t.Fatalf("CheckButtonNew() failed: %v", err)
