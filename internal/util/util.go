@@ -18,6 +18,7 @@ package util
 import (
 	"fmt"
 	"html/template"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,6 +91,43 @@ func Default(def string, value any) string {
 // IsStreamURI returns whether the given URI refers to an Internet stream
 func IsStreamURI(uri string) bool {
 	return strings.HasPrefix(uri, "http://") || strings.HasPrefix(uri, "https://")
+}
+
+// splitStreamURI splits a stream URI into its "scheme://" prefix and the rest, without any query or fragment. ok is
+// false if the URI isn't a stream one
+func splitStreamURI(uri string) (prefix, rest string, ok bool) {
+	if !IsStreamURI(uri) {
+		return "", "", false
+	}
+	i := strings.Index(uri, "://") + 3
+	prefix, rest = uri[:i], uri[i:]
+	if j := strings.IndexAny(rest, "?#"); j >= 0 {
+		rest = rest[:j]
+	}
+	return prefix, rest, true
+}
+
+// URIDir returns all but the last element of the URI, like path.Dir, but keeps stream URIs intact (path.Dir would
+// turn "http://host/stream" into "http:/host"). A stream URI without a path yields the URI without query or fragment
+func URIDir(uri string) string {
+	prefix, rest, ok := splitStreamURI(uri)
+	if !ok {
+		return path.Dir(uri)
+	}
+	if i := strings.LastIndex(rest, "/"); i >= 0 {
+		rest = rest[:i]
+	}
+	return prefix + rest
+}
+
+// URIBase returns the last element of the URI, like path.Base, but ignores any query or fragment of a stream URI. A
+// stream URI without a path yields its host
+func URIBase(uri string) string {
+	_, rest, ok := splitStreamURI(uri)
+	if !ok {
+		return path.Base(uri)
+	}
+	return path.Base(rest)
 }
 
 // MapAttrsToSlice converts a list of Attrs into a string slice by extracting only the provided attribute

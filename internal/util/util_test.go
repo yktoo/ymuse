@@ -187,6 +187,38 @@ func TestIsStreamURI(t *testing.T) {
 	}
 }
 
+func TestURIDirBase(t *testing.T) {
+	tests := []struct {
+		uri      string
+		wantDir  string
+		wantBase string
+	}{
+		// Files behave like path.Dir() and path.Base()
+		{"", ".", "."},
+		{"a.flac", ".", "a.flac"},
+		{"Rock/Band/01.flac", "Rock/Band", "01.flac"},
+		{"Rock//Band/", "Rock/Band", "Band"},
+		// Streams keep their scheme intact
+		{"http://radio/stream", "http://radio", "stream"},
+		{"https://radio.example.com/live/hi.mp3", "https://radio.example.com/live", "hi.mp3"},
+		{"http://radio/live/", "http://radio/live", "live"},
+		{"http://radio", "http://radio", "radio"},
+		{"http://radio/", "http://radio", "radio"},
+		// Query and fragment don't count, even if they contain slashes
+		{"http://radio/listen?id=a/b", "http://radio", "listen"},
+		{"https://radio/a/b.ogg#t=1/2", "https://radio/a", "b.ogg"},
+		{"http://radio?x=/y", "http://radio", "radio"},
+	}
+	for _, tt := range tests {
+		if got := URIDir(tt.uri); got != tt.wantDir {
+			t.Errorf("URIDir(%q) = %q, want %q", tt.uri, got, tt.wantDir)
+		}
+		if got := URIBase(tt.uri); got != tt.wantBase {
+			t.Errorf("URIBase(%q) = %q, want %q", tt.uri, got, tt.wantBase)
+		}
+	}
+}
+
 func TestMapAttrsToSlice(t *testing.T) {
 	type args struct {
 		attrs []mpd.Attrs

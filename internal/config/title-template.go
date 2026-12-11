@@ -17,7 +17,6 @@ package config
 
 import (
 	"html/template"
-	"path"
 
 	"github.com/yktoo/ymuse/internal/util"
 )
@@ -28,8 +27,8 @@ func ParsePlayerTitleTemplate(text string) (*template.Template, error) {
 	return template.New("playerTitle").
 		Funcs(template.FuncMap{
 			"default":  util.Default,
-			"dirname":  path.Dir,
-			"basename": path.Base,
+			"dirname":  util.URIDir,
+			"basename": util.URIBase,
 		}).
 		Parse(text)
 }

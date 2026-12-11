@@ -95,7 +95,7 @@ func TestQueueRowValues(t *testing.T) {
 			attrs: mpd.Attrs{"file": "http://radio/stream", "Name": "Radio One"},
 			want: map[int]string{
 				config.MTAttrPath:      "http://radio/stream",
-				config.MTAttrDirectory: "http:/radio", // FIXME path.Dir() collapses the "//" in stream URIs
+				config.MTAttrDirectory: "http://radio",
 				config.MTAttrFile:      "stream",
 				config.MTAttrName:      "Radio One",
 				config.MTAttrTrack:     "Radio One",

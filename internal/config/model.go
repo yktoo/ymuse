@@ -16,7 +16,6 @@
 package config
 
 import (
-	"path"
 	"sort"
 
 	"github.com/yktoo/ymuse/internal/util"
@@ -81,8 +80,8 @@ var MpdTrackAttributes = map[int]MpdTrackAttribute{
 	MTAttrNumber:          {"#", "Track number", "Track", true, true, 50, 1, nil, nil},
 	MTAttrLength:          {"Length", "Track length", "duration", true, false, 60, 1, util.FormatSecondsStr, nil},
 	MTAttrPath:            {"Path", "Directory and file name", "file", false, true, 200, 0, nil, nil},
-	MTAttrDirectory:       {"Directory", "File path", "file", false, false, 200, 0, path.Dir, nil},
-	MTAttrFile:            {"File", "File name", "file", false, false, 200, 0, path.Base, nil},
+	MTAttrDirectory:       {"Directory", "File path", "file", false, false, 200, 0, util.URIDir, nil},
+	MTAttrFile:            {"File", "File name", "file", false, false, 200, 0, util.URIBase, nil},
 	MTAttrYear:            {"Year", "Year", "Date", true, true, 50, 1, nil, nil},
 	MTAttrGenre:           {"Genre", "Genre", "Genre", false, true, 200, 0, nil, nil},
 	MTAttrName:            {"Name", "Stream name", "Name", false, true, 200, 0, nil, nil},

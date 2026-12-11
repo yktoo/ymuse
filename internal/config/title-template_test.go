@@ -63,6 +63,11 @@ func TestParsePlayerTitleTemplate_Default(t *testing.T) {
 			mpd.Attrs{"file": "jazz/kind of blue/01.flac"},
 			"File <big><b>01.flac</b></big>\nfrom <b>jazz/kind of blue</b>",
 		},
+		{
+			"stream without a name",
+			mpd.Attrs{"file": "http://radio/live/hi.mp3"},
+			"File <big><b>hi.mp3</b></big>\nfrom <b>http://radio/live</b>",
+		},
 		{"no track", mpd.Attrs{}, "<i>(no track)</i>"},
 		{"nil attributes", nil, "<i>(no track)</i>"},
 	}
