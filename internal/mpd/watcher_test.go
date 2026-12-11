@@ -68,6 +68,7 @@ func wantEvent(t *testing.T, w *Watcher, want string) {
 }
 
 func TestWatcher(t *testing.T) {
+	t.Parallel()
 	c := localDial(t)
 	defer teardown(c, t)
 	if !loadTestFiles(t, c, 10) {
@@ -90,6 +91,7 @@ func TestWatcher(t *testing.T) {
 }
 
 func TestWatcher_Notify(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	w := localWatch(t)
 	defer teardown(w, t)
@@ -101,6 +103,7 @@ func TestWatcher_Notify(t *testing.T) {
 }
 
 func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	w, err := Dialer{IOTimeout: 50 * time.Millisecond}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -114,6 +117,7 @@ func TestWatcher_IdleLongerThanTimeout(t *testing.T) {
 }
 
 func TestWatcher_CloseStalled(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -129,6 +133,7 @@ func TestWatcher_CloseStalled(t *testing.T) {
 }
 
 func TestWatcher_ServerKilled(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -157,6 +162,7 @@ func TestWatcher_ServerKilled(t *testing.T) {
 }
 
 func TestWatcher_StopsOnMPDError(t *testing.T) {
+	t.Parallel()
 	// Without the password, MPD refuses idle: the watcher must report it once and stop, rather than spin
 	srv := mpdtest.New(t, mpdtest.Password("secret"))
 	w, err := Dialer{IOTimeout: time.Second}.Watch(context.Background(), srv.Network(), srv.Addr())
@@ -183,6 +189,7 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 }
 
 func TestWatcher_ChangesWhileNotIdling(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	w := localWatch(t)
 	defer teardown(w, t)
@@ -208,6 +215,7 @@ func TestWatcher_ChangesWhileNotIdling(t *testing.T) {
 }
 
 func TestIdle_ReportsPendingChanges(t *testing.T) {
+	t.Parallel()
 	srv := testServer(t)
 	c := localDial(t)
 	defer teardown(c, t)

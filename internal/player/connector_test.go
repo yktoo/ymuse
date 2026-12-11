@@ -55,8 +55,24 @@ func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 	}
 }
 
+// testHeartbeat is the heartbeat interval of test connectors: short, so that waiting for heartbeats, and for the
+// reconnection attempts they trigger, doesn't take long
+const testHeartbeat = 50 * time.Millisecond
+
+// heartbeats returns the duration of n heartbeats of a test connector
+func heartbeats(n int) time.Duration {
+	return time.Duration(n) * testHeartbeat
+}
+
 func newTestConnector() *Connector {
-	return NewConnector(func() {}, func() {}, func(string) {})
+	return newTestConnectorWith(func() {}, func() {}, func(string) {})
+}
+
+// newTestConnectorWith returns a connector with the given callbacks and the test heartbeat interval
+func newTestConnectorWith(onStatusChange func(), onHeartbeat func(), onSubsystemChange func(subsystem string)) *Connector {
+	c := NewConnector(onStatusChange, onHeartbeat, onSubsystemChange)
+	c.heartbeat = testHeartbeat
+	return c
 }
 
 // subsystemRecorder collects subsystem change notifications
@@ -87,6 +103,7 @@ func (r *subsystemRecorder) take() []string {
 }
 
 func TestConnector_ConnectAndStop(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 	c := newTestConnector()
 	c.Start("tcp", f.Addr(), "", true)
@@ -99,6 +116,7 @@ func TestConnector_ConnectAndStop(t *testing.T) {
 }
 
 func TestConnector_StopWhileConnectingToUnresponsiveServer(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t, mpdtest.Silent())
 	c := newTestConnector()
 	c.Start("tcp", f.Addr(), "", true)
@@ -118,6 +136,7 @@ func TestConnector_StopWhileConnectingToUnresponsiveServer(t *testing.T) {
 }
 
 func TestConnector_ConnectTimeout(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t, mpdtest.Silent())
 	c := newTestConnector()
 	c.connectTimeout = 200 * time.Millisecond
@@ -130,9 +149,10 @@ func TestConnector_ConnectTimeout(t *testing.T) {
 }
 
 func TestConnector_MPDKilled(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 	rec := &subsystemRecorder{}
-	c := NewConnector(func() {}, func() {}, rec.record)
+	c := newTestConnectorWith(func() {}, func() {}, rec.record)
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 
@@ -147,7 +167,7 @@ func TestConnector_MPDKilled(t *testing.T) {
 	// Kill MPD: the connector must notice that and stay idle, without any further notifications
 	f.Kill()
 	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
-	time.Sleep(time.Second)
+	time.Sleep(heartbeats(10))
 	if got := rec.take(); len(got) > 0 {
 		t.Errorf("got %d subsystem changes after MPD was killed, want none (first: %q)", len(got), got[0])
 	}
@@ -164,10 +184,11 @@ func TestConnector_MPDKilled(t *testing.T) {
 }
 
 func TestConnector_FailedConnectWithoutReconnect(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 	f.Kill()
 	var statusChanges atomic.Int32
-	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c := newTestConnectorWith(func() { statusChanges.Add(1) }, func() {}, func(string) {})
 	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 
@@ -180,9 +201,10 @@ func TestConnector_FailedConnectWithoutReconnect(t *testing.T) {
 }
 
 func TestConnector_RestartAfterConnectionLost(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
-	var heartbeats atomic.Int32
-	c := NewConnector(func() {}, func() { heartbeats.Add(1) }, func(string) {})
+	var beats atomic.Int32
+	c := newTestConnectorWith(func() {}, func() { beats.Add(1) }, func(string) {})
 	c.Start("tcp", f.Addr(), "", false)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
@@ -197,18 +219,22 @@ func TestConnector_RestartAfterConnectionLost(t *testing.T) {
 	c.Start("tcp", f.Addr(), "", false)
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
 
-	// There's one heartbeat a second, unless there are leftover connect goroutines
-	heartbeats.Store(0)
-	time.Sleep(2500 * time.Millisecond)
-	if n := heartbeats.Load(); n > 3 {
-		t.Errorf("got %d heartbeats in 2.5s, want at most 3", n)
+	// There's one heartbeat per interval, unless there are leftover connect goroutines, which would double that
+	beats.Store(0)
+	time.Sleep(heartbeats(20))
+	if n := beats.Load(); n > 25 {
+		t.Errorf("got %d heartbeats in 20 intervals, want at most 25", n)
 	}
 }
 
 func TestConnector_StalledMPD(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 	c := newTestConnector()
 	c.silenceTimeout = 200 * time.Millisecond
+	// A heartbeat could lose the connection before the request below gets to run, if it came before the silence
+	// timeout elapsed
+	c.heartbeat = 500 * time.Millisecond
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
@@ -239,6 +265,7 @@ func TestConnector_StalledMPD(t *testing.T) {
 }
 
 func TestConnector_ConnectTimeoutAfterGreeting(t *testing.T) {
+	t.Parallel()
 	// MPD greets, but never responds to commands: the connect timeout must cover the status request too
 	f := mpdtest.New(t)
 	f.Stall()
@@ -256,6 +283,7 @@ func TestConnector_ConnectTimeoutAfterGreeting(t *testing.T) {
 }
 
 func TestConnector_StopWhileRequestStalled(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 	c := newTestConnector()
 	c.Start("tcp", f.Addr(), "", true)
@@ -271,12 +299,13 @@ func TestConnector_StopWhileRequestStalled(t *testing.T) {
 }
 
 func TestConnector_ReconnectWhileWatcherBusy(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 
 	// The subsystem change callback blocks while busy is held, keeping the watch goroutine from handling signals
 	var busy sync.Mutex
 	rec := &subsystemRecorder{}
-	c := NewConnector(func() {}, func() {}, func(subsystem string) {
+	c := newTestConnectorWith(func() {}, func() {}, func(subsystem string) {
 		busy.Lock()
 		defer busy.Unlock()
 		rec.record(subsystem)
@@ -304,6 +333,7 @@ func TestConnector_ReconnectWhileWatcherBusy(t *testing.T) {
 }
 
 func TestConnector_NoCallbacksAfterStop(t *testing.T) {
+	t.Parallel()
 	f := mpdtest.New(t)
 
 	// The first heartbeat callback blocks until released, so that the connector is stopped while it's busy
@@ -316,7 +346,7 @@ func TestConnector_NoCallbacksAfterStop(t *testing.T) {
 			late.Add(1)
 		}
 	}
-	c := NewConnector(callback, func() {
+	c := newTestConnectorWith(callback, func() {
 		callback()
 		once.Do(func() {
 			close(inHeartbeat)
@@ -330,9 +360,9 @@ func TestConnector_NoCallbacksAfterStop(t *testing.T) {
 	// old goroutine has a tick to handle once released
 	c.Stop()
 	stopped.Store(true)
-	time.Sleep(1100 * time.Millisecond)
+	time.Sleep(heartbeats(3))
 	close(release)
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(heartbeats(10))
 	if n := late.Load(); n > 0 {
 		t.Errorf("got %d callbacks after Stop()", n)
 	}
@@ -342,11 +372,12 @@ func TestConnector_NoCallbacksAfterStop(t *testing.T) {
 }
 
 func TestConnector_WatcherRefused(t *testing.T) {
+	t.Parallel()
 	// MPD refuses idle, e.g. because its permissions lack "read": the connector must stay connected, report the error
 	// and not retry until it reconnects
 	f := mpdtest.New(t, mpdtest.Forbid("idle"))
 	var statusChanges atomic.Int32
-	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c := newTestConnectorWith(func() { statusChanges.Add(1) }, func() {}, func(string) {})
 	c.watcherRetry, c.watcherMaxRetry = 10*time.Millisecond, 10*time.Millisecond
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
@@ -358,7 +389,7 @@ func TestConnector_WatcherRefused(t *testing.T) {
 	}
 
 	// The error persists across heartbeats, and the watcher isn't retried
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(heartbeats(10))
 	if status := c.Status(); !strings.Contains(status["error"], "permission") || status["state"] == "" {
 		t.Errorf("Status() = %v, want the player state and the watcher error", status)
 	}
@@ -379,6 +410,7 @@ func TestConnector_WatcherRefused(t *testing.T) {
 }
 
 func TestConnector_WatcherBackoff(t *testing.T) {
+	t.Parallel()
 	// MPD has no room for the watcher's connection: retries must back off
 	f := mpdtest.New(t, mpdtest.MaxConnections(1))
 	c := newTestConnector()
@@ -400,11 +432,12 @@ func TestConnector_WatcherBackoff(t *testing.T) {
 }
 
 func TestConnector_OutageNotifiesOnlyOnChange(t *testing.T) {
+	t.Parallel()
 	// While MPD is down and the connector retries each second, the state stays the same: it must be reported once,
 	// not on every attempt, as each notification makes the UI redraw everything
 	f := mpdtest.New(t)
 	var statusChanges atomic.Int32
-	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c := newTestConnectorWith(func() { statusChanges.Add(1) }, func() {}, func(string) {})
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
@@ -412,15 +445,15 @@ func TestConnector_OutageNotifiesOnlyOnChange(t *testing.T) {
 	f.Kill()
 	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
 
-	// Let the first reconnection attempt fail, then count the notifications over the next attempts
-	time.Sleep(1500 * time.Millisecond)
+	// Let the first reconnection attempts fail, then count the notifications over the next ones
+	time.Sleep(heartbeats(5))
 	if _, connecting := c.ConnectStatus(); !connecting {
 		t.Fatal("not reconnecting")
 	}
 	before := statusChanges.Load()
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(heartbeats(20))
 	if n := statusChanges.Load() - before; n > 0 {
-		t.Errorf("got %d status changes over 2.5s of failing reconnection attempts, want none", n)
+		t.Errorf("got %d status changes over 20 failing reconnection attempts, want none", n)
 	}
 
 	// Coming back is a change
@@ -430,6 +463,7 @@ func TestConnector_OutageNotifiesOnlyOnChange(t *testing.T) {
 }
 
 func TestConnector_AuthFailureStopsRetrying(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, password, wantErr string
 	}{
@@ -437,9 +471,10 @@ func TestConnector_AuthFailureStopsRetrying(t *testing.T) {
 		{"missing password", "", "permission"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f := mpdtest.New(t, mpdtest.Password("secret"))
 			var statusChanges atomic.Int32
-			c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+			c := newTestConnectorWith(func() { statusChanges.Add(1) }, func() {}, func(string) {})
 			c.Start("tcp", f.Addr(), tt.password, true)
 			defer c.Stop()
 
@@ -449,7 +484,7 @@ func TestConnector_AuthFailureStopsRetrying(t *testing.T) {
 				return !connecting && strings.Contains(c.Status()["error"], tt.wantErr)
 			})
 			accepts, changes := f.Accepts(), statusChanges.Load()
-			time.Sleep(2500 * time.Millisecond)
+			time.Sleep(heartbeats(20))
 			if n := f.Accepts() - accepts; n > 0 {
 				t.Errorf("connector retried %d times after MPD refused access, want none", n)
 			}
@@ -469,13 +504,14 @@ func TestConnector_AuthFailureStopsRetrying(t *testing.T) {
 }
 
 func TestConnector_StatusKeptWhenEventStatusFails(t *testing.T) {
+	t.Parallel()
 	// If requesting the status after a change fails, the subsystem callback must still see the last known status (or
 	// the connection error), not an empty one
 	f := mpdtest.New(t)
 	var c *Connector
 	var mu sync.Mutex
 	var seen []mpd.Attrs
-	c = NewConnector(func() {}, func() {}, func(string) {
+	c = newTestConnectorWith(func() {}, func() {}, func(string) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen = append(seen, c.Status())
@@ -499,10 +535,11 @@ func TestConnector_StatusKeptWhenEventStatusFails(t *testing.T) {
 }
 
 func TestConnector_ForwardsSubsystems(t *testing.T) {
+	t.Parallel()
 	// Every subsystem MPD reports reaches the callback, including output, which refreshes the outputs dialog
 	f := mpdtest.New(t)
 	rec := &subsystemRecorder{}
-	c := NewConnector(func() {}, func() {}, rec.record)
+	c := newTestConnectorWith(func() {}, func() {}, rec.record)
 	c.Start("tcp", f.Addr(), "", true)
 	defer c.Stop()
 	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })

@@ -16,6 +16,7 @@ import (
 )
 
 func TestClient_Timeout(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	c, err := Dialer{IOTimeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -47,6 +48,7 @@ func TestClient_Timeout(t *testing.T) {
 }
 
 func TestClient_SlowResponseWithinTimeout(t *testing.T) {
+	t.Parallel()
 	// The server pauses before every line, and the whole response (101 lines) takes much longer than the timeout. The
 	// timeout is 20 times the delay, so that a stall on a loaded machine doesn't make it expire
 	const delay = 10 * time.Millisecond
@@ -72,6 +74,7 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 }
 
 func TestClient_Close(t *testing.T) {
+	t.Parallel()
 	c := localDial(t)
 	if err := c.Close(); err != nil {
 		t.Errorf("Close() = %v, want nil", err)
@@ -85,6 +88,7 @@ func TestClient_Close(t *testing.T) {
 }
 
 func TestClient_ConcurrentCommandLists(t *testing.T) {
+	t.Parallel()
 	c := localDial(t)
 	defer teardown(c, t)
 
@@ -127,6 +131,7 @@ func TestClient_ConcurrentCommandLists(t *testing.T) {
 }
 
 func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	c, err := Dialer{IOTimeout: 100 * time.Millisecond}.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -157,6 +162,7 @@ func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
 }
 
 func TestClient_CloseDuringCommandLists(t *testing.T) {
+	t.Parallel()
 	c := localDial(t)
 	done := make(chan error)
 	go func() {
@@ -185,6 +191,7 @@ func TestClient_CloseDuringCommandLists(t *testing.T) {
 }
 
 func TestClient_UnexpectedResponseKeepsConnection(t *testing.T) {
+	t.Parallel()
 	tests := map[string]func(c *Client) error{
 		"Update with a bad job ID": func(c *Client) error { _, err := c.Update("bad-job-id"); return err },
 		"Update without job ID":    func(c *Client) error { _, err := c.Update("no-job-id"); return err },

@@ -35,6 +35,7 @@ var quoteTests = &[...]*struct {
 }
 
 func TestQuote(t *testing.T) {
+	t.Parallel()
 	// Run tests
 	for _, test := range quoteTests {
 		if q := quote(test.source); q != test.expected {
@@ -51,6 +52,7 @@ func BenchmarkQuote(b *testing.B) {
 }
 
 func TestQuoteArgs(t *testing.T) {
+	t.Parallel()
 	quoteArgsTest := []string{`Artist`, `Nightingale`, `Title`, `"Don't Go Away"`}
 	expected := `"Artist" "Nightingale" "Title" "\"Don\'t Go Away\""`
 	if got := quoteArgs(quoteArgsTest); got != expected {
@@ -117,6 +119,7 @@ func attrsEqual(left, right Attrs) bool {
 }
 
 func TestPlaylistInfo(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -162,6 +165,7 @@ func TestPlaylistInfo(t *testing.T) {
 }
 
 func TestListInfo(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -200,6 +204,7 @@ func TestListInfo(t *testing.T) {
 }
 
 func TestCurrentSong(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -216,6 +221,7 @@ func TestCurrentSong(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -225,6 +231,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestUpdate(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -238,6 +245,7 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestRescan(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -251,6 +259,7 @@ func TestRescan(t *testing.T) {
 }
 
 func TestListOutputs(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -283,6 +292,7 @@ func TestListOutputs(t *testing.T) {
 }
 
 func TestEnableOutput(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -292,6 +302,7 @@ func TestEnableOutput(t *testing.T) {
 }
 
 func TestDisableOutput(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -301,6 +312,7 @@ func TestDisableOutput(t *testing.T) {
 }
 
 func TestPlaylistFunctions(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -403,6 +415,7 @@ func attrsListEqualKey(a, b []Attrs, key string) bool {
 }
 
 func TestResponseErrorHandling(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -426,6 +439,7 @@ func TestResponseErrorHandling(t *testing.T) {
 }
 
 func TestAlbumArt(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 	tests := []struct {
@@ -451,6 +465,7 @@ func TestAlbumArt(t *testing.T) {
 }
 
 func TestReadPicture(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 	tests := []struct {
@@ -480,6 +495,7 @@ func TestReadPicture(t *testing.T) {
 }
 
 func TestClient_ReadPictureWithoutPicture(t *testing.T) {
+	t.Parallel()
 	c := localDial(t)
 	defer teardown(c, t)
 
@@ -497,6 +513,7 @@ func TestClient_ReadPictureWithoutPicture(t *testing.T) {
 }
 
 func TestClient_ReadPictureMalformedLength(t *testing.T) {
+	t.Parallel()
 	for _, uri := range []string{"/file/with/negative-length", "/file/with/huge-length", "/file/with/negative-size"} {
 		t.Run(uri, func(t *testing.T) {
 			c := localDial(t)
@@ -517,6 +534,7 @@ func TestClient_ReadPictureMalformedLength(t *testing.T) {
 }
 
 func TestErrorResponses(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -541,6 +559,7 @@ func TestErrorResponses(t *testing.T) {
 }
 
 func TestRangeArg(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		start, end int
 		want       string
@@ -562,6 +581,7 @@ func TestRangeArg(t *testing.T) {
 }
 
 func TestRangeFunctions_NegativeStart(t *testing.T) {
+	t.Parallel()
 	// A negative start with a non-negative end is an error everywhere, and so are both negative, except where that
 	// means the whole queue. Errors are returned before anything is sent
 	cli := localDial(t)
@@ -594,6 +614,7 @@ func TestRangeFunctions_NegativeStart(t *testing.T) {
 }
 
 func TestShuffle(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 	files := func() []string {
@@ -635,6 +656,7 @@ func TestShuffle(t *testing.T) {
 }
 
 func TestFind(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 

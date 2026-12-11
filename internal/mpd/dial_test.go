@@ -30,6 +30,7 @@ func within(t *testing.T, d time.Duration, what string, fn func()) {
 }
 
 func TestDial_ContextDeadline(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t, mpdtest.Silent())
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -41,6 +42,7 @@ func TestDial_ContextDeadline(t *testing.T) {
 }
 
 func TestDial_ContextCancel(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t, mpdtest.Silent())
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, cancel)
@@ -52,6 +54,7 @@ func TestDial_ContextCancel(t *testing.T) {
 }
 
 func TestDial_IOTimeout(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t, mpdtest.Silent())
 	var err error
 	within(t, time.Second, "Dial()", func() {
@@ -63,6 +66,7 @@ func TestDial_IOTimeout(t *testing.T) {
 }
 
 func TestDial_Password(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t, mpdtest.Password("secret"))
 	ctx := context.Background()
 

@@ -17,6 +17,7 @@ import (
 // log. The cases run in order on one connection, so each finds the queue and player state the previous ones left.
 // Positions and ranges built by rangeArg go out quoted, which MPD accepts (the contract tests run them against it)
 func TestWrappers_ProtocolLines(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	c, err := testDialer.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
@@ -98,6 +99,7 @@ func TestWrappers_ProtocolLines(t *testing.T) {
 // TestCommandList_ProtocolLines checks the request lines of every CommandList method. It runs on a fresh server, so
 // that the song ID it moves is known: the first song added gets ID 0
 func TestCommandList_ProtocolLines(t *testing.T) {
+	t.Parallel()
 	srv := mpdtest.New(t)
 	c, err := testDialer.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {

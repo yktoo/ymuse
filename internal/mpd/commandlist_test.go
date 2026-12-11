@@ -11,6 +11,7 @@ import (
 )
 
 func TestCurrentSongPromise(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -29,6 +30,7 @@ func TestCurrentSongPromise(t *testing.T) {
 }
 
 func TestCommandList(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 
@@ -60,6 +62,7 @@ func TestCommandList(t *testing.T) {
 }
 
 func TestCommandList_FindAdd(t *testing.T) {
+	t.Parallel()
 	cli := localDial(t)
 	defer teardown(cli, t)
 

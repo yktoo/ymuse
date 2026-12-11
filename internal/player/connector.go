@@ -29,6 +29,7 @@ import (
 )
 
 const (
+	mpdHeartbeatInterval    = time.Second      // Default interval between connection checks and heartbeat notifications, which is also the delay between attempts to reconnect
 	mpdConnectTimeout       = 5 * time.Second  // Default max. time allowed for establishing a connection to MPD
 	mpdSilenceTimeout       = 30 * time.Second // Default max. time MPD may stay silent while a command is executed, before the connection is considered lost. It limits each read and write, not a whole command
 	mpdWatcherRetryDelay    = 3 * time.Second  // Delay before first re-attempt to watch MPD after a failure, doubling with each further failure
@@ -43,6 +44,7 @@ type session struct {
 	password        string          // MPD password
 	stayConnected   bool            // Whether a connection is supposed to be kept alive
 	authFailed      bool            // Whether MPD has rejected the password or refused access: retrying can't help
+	heartbeat       time.Duration   // Copy of Connector.heartbeat
 	connectTimeout  time.Duration   // Copy of Connector.connectTimeout
 	silenceTimeout  time.Duration   // Copy of Connector.silenceTimeout
 	watcherRetry    time.Duration   // Copy of Connector.watcherRetry
@@ -113,8 +115,10 @@ type Connector struct {
 
 	cancel context.CancelFunc // Cancels the context of the running connector and watcher goroutines, nil if not started
 
-	// Timeouts for the next Start(): see mpdConnectTimeout and mpdSilenceTimeout. Each session gets a copy, so that
-	// changing them doesn't affect the goroutines of a previous session that haven't quit yet
+	// Heartbeat interval and timeouts for the next Start(): see mpdHeartbeatInterval, mpdConnectTimeout and
+	// mpdSilenceTimeout. Each session gets a copy, so that changing them doesn't affect the goroutines of a previous
+	// session that haven't quit yet
+	heartbeat      time.Duration
 	connectTimeout time.Duration
 	silenceTimeout time.Duration
 
@@ -134,6 +138,7 @@ type Connector struct {
 func NewConnector(onStatusChange func(), onHeartbeat func(), onSubsystemChange func(subsystem string)) *Connector {
 	return &Connector{
 		mpdStatus:         mpd.Attrs{},
+		heartbeat:         mpdHeartbeatInterval,
 		connectTimeout:    mpdConnectTimeout,
 		silenceTimeout:    mpdSilenceTimeout,
 		watcherRetry:      mpdWatcherRetryDelay,
@@ -157,6 +162,7 @@ func (c *Connector) Start(mpdNetwork, mpdAddress, mpdPassword string, stayConnec
 		address:         mpdAddress,
 		password:        mpdPassword,
 		stayConnected:   stayConnected,
+		heartbeat:       c.heartbeat,
 		connectTimeout:  c.connectTimeout,
 		silenceTimeout:  c.silenceTimeout,
 		watcherRetry:    c.watcherRetry,
@@ -341,7 +347,7 @@ func sendAsync[T any](ctx context.Context, ch chan<- T, v T) {
 // connect maintains MPD connection and invokes callbacks until the session is stopped
 func (c *Connector) connect(s *session) {
 	log.Debug("connect()")
-	var heartbeatTicker = time.NewTicker(time.Second)
+	var heartbeatTicker = time.NewTicker(s.heartbeat)
 	defer heartbeatTicker.Stop()
 	for {
 		select {
