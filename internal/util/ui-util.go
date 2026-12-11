@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"html"
 
+	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/gotk3/gotk3/pango"
 )
@@ -260,4 +261,11 @@ func ErrorDialog(parent gtk.IWindow, text string) {
 	dlg := gtk.MessageDialogNew(parent, gtk.DIALOG_MODAL, gtk.MESSAGE_ERROR, gtk.BUTTONS_OK, "%s", text)
 	defer dlg.Destroy()
 	dlg.Run()
+}
+
+// FinalizeOnMainLoop makes gotk3 release the GObjects it wraps on the GTK main loop. By default, gotk3 unrefs them in
+// the Go finalizer goroutine, concurrently with the main loop; GTK isn't thread-safe, so that may crash at random.
+// Call it before the main loop starts
+func FinalizeOnMainLoop() {
+	glib.FinalizerStrategy = func(f glib.Finalizer) { glib.IdleAdd(f) }
 }

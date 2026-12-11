@@ -19,12 +19,14 @@ package main
 
 import (
 	"flag"
+	"os"
+
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/op/go-logging"
 	"github.com/yktoo/ymuse/internal/config"
 	"github.com/yktoo/ymuse/internal/player"
-	"os"
+	"github.com/yktoo/ymuse/internal/util"
 )
 
 var log = logging.MustGetLogger("main")
@@ -61,6 +63,9 @@ func main() {
 
 	// Start the app
 	log.Infof(glib.Local("Ymuse version %s; %s; released %s"), version, commit, date)
+
+	// Release GTK objects on the main loop only
+	util.FinalizeOnMainLoop()
 
 	// Create Gtk Application, change appID to your application domain name reversed.
 	application, err := gtk.ApplicationNew(config.AppMetadata.ID, glib.APPLICATION_FLAGS_NONE)

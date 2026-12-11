@@ -16,8 +16,12 @@
 package util
 
 import (
+	"runtime"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
@@ -59,5 +63,84 @@ func TestClearListStore(t *testing.T) {
 				t.Errorf("filter has %d rows after clearing, want 0", n)
 			}
 		})
+	}
+}
+
+// TestFinalizeOnMainLoop rebuilds a list box the way the library pane does while the garbage collector runs
+// non-stop, so gotk3 finalizers keep releasing the widgets that were removed. With gotk3's default finalizer strategy
+// this crashes GTK within seconds, as in https://github.com/yktoo/ymuse/issues/63
+func TestFinalizeOnMainLoop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("stress test")
+	}
+
+	// GTK must stay on one thread: the one that runs the main loop
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	gtk.Init(nil)
+
+	// Count the finalizers run on the main loop
+	prevStrategy := glib.FinalizerStrategy
+	FinalizeOnMainLoop()
+	onMainLoop := glib.FinalizerStrategy
+	var finalized atomic.Int64
+	glib.FinalizerStrategy = func(f glib.Finalizer) {
+		onMainLoop(func() {
+			finalized.Add(1)
+			f()
+		})
+	}
+	t.Cleanup(func() {
+		runtime.GC()
+		drainMainLoop()
+		glib.FinalizerStrategy = prevStrategy
+	})
+
+	listBox, err := gtk.ListBoxNew()
+	if err != nil {
+		t.Fatalf("ListBoxNew() failed: %v", err)
+	}
+
+	// Collect garbage in the background until the test is over
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				runtime.GC()
+			}
+		}
+	}()
+	defer wg.Wait()
+	defer close(done)
+
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		ClearChildren(listBox.Container)
+		for i := 0; i < 100; i++ {
+			check, err := gtk.CheckButtonNew()
+			if err != nil {
+				t.Fatalf("CheckButtonNew() failed: %v", err)
+			}
+			if _, _, err := NewListBoxRow(listBox, false, "Row "+strconv.Itoa(i), "row", "folder", check); err != nil {
+				t.Fatalf("NewListBoxRow() failed: %v", err)
+			}
+		}
+		drainMainLoop()
+	}
+
+	if finalized.Load() == 0 {
+		t.Error("no finalizer ran on the main loop")
+	}
+}
+
+// drainMainLoop runs the pending main loop events, including idle callbacks
+func drainMainLoop() {
+	for gtk.EventsPending() {
+		gtk.MainIterationDo(false)
 	}
 }
