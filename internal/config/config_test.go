@@ -184,3 +184,154 @@ func TestConfig_GetConfigFile(t *testing.T) {
 		t.Errorf("getConfigDir() = %q, want a ymuse directory", got)
 	}
 }
+
+func TestConfig_LoadTypeMismatchChangesNothing(t *testing.T) {
+	// encoding/json goes on after a value of a wrong type: none of the file's values may be applied then, including
+	// lists, whose backing arrays json.Unmarshal would reuse
+	file := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(file, []byte(`{"MpdHost": "half", "QueueColumns": [{"ID": 1}, {"ID": 2}], "MpdPort": "6600", "MaxSearchResults": 7}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := newConfig()
+	c.loadFile(file)
+	if want := newConfig(); !reflect.DeepEqual(c, want) {
+		t.Errorf("loaded config = %+v, want the defaults %+v", c, want)
+	}
+}
+
+func TestConfig_LoadNormalizes(t *testing.T) {
+	def := newConfig()
+	tests := []struct {
+		name  string
+		json  string
+		check func(c *Config) bool
+	}{
+		{"unknown network", `{"MpdNetwork": "udp"}`, func(c *Config) bool { return c.MpdNetwork == "tcp" }},
+		{"unix network kept", `{"MpdNetwork": "unix"}`, func(c *Config) bool { return c.MpdNetwork == "unix" }},
+		{"port zero", `{"MpdPort": 0}`, func(c *Config) bool { return c.MpdPort == def.MpdPort }},
+		{"port too large", `{"MpdPort": 70000}`, func(c *Config) bool { return c.MpdPort == def.MpdPort }},
+		{"port kept", `{"MpdPort": 6601}`, func(c *Config) bool { return c.MpdPort == 6601 }},
+		{"negative seek", `{"PlayerSeekDuration": -5}`, func(c *Config) bool { return c.PlayerSeekDuration == def.PlayerSeekDuration }},
+		{"zero art size", `{"PlayerAlbumArtSize": 0}`, func(c *Config) bool { return c.PlayerAlbumArtSize == def.PlayerAlbumArtSize }},
+		{"huge art size", `{"PlayerAlbumArtSize": 100000}`, func(c *Config) bool { return c.PlayerAlbumArtSize == def.PlayerAlbumArtSize }},
+		{"art size kept", `{"PlayerAlbumArtSize": 120}`, func(c *Config) bool { return c.PlayerAlbumArtSize == 120 }},
+		{"zero search results", `{"MaxSearchResults": 0}`, func(c *Config) bool { return c.MaxSearchResults == def.MaxSearchResults }},
+		{"unknown sort attribute", `{"DefaultSortAttrID": 999}`, func(c *Config) bool { return c.DefaultSortAttrID == def.DefaultSortAttrID }},
+		{"null columns", `{"QueueColumns": null}`, func(c *Config) bool { return reflect.DeepEqual(c.QueueColumns, def.QueueColumns) }},
+		{"empty columns kept", `{"QueueColumns": []}`, func(c *Config) bool { return c.QueueColumns != nil && len(c.QueueColumns) == 0 }},
+		{
+			"unknown, repeated and negative-width columns",
+			`{"QueueColumns": [{"ID": 999}, {"ID": 1, "Width": -10}, {"ID": -1}, {"ID": 2, "Width": 50}, {"ID": 1}]}`,
+			func(c *Config) bool {
+				return reflect.DeepEqual(c.QueueColumns, []ColumnSpec{{ID: 1}, {ID: 2, Width: 50}})
+			},
+		},
+		{"null streams", `{"Streams": null}`, func(c *Config) bool { return c.Streams != nil && len(c.Streams) == 0 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(file, []byte(tt.json), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c := newConfig()
+			c.loadFile(file)
+			if !tt.check(c) {
+				t.Errorf("loading %s gave %+v", tt.json, c)
+			}
+		})
+	}
+}
+
+func TestConfig_SaveTightensPermissions(t *testing.T) {
+	// An existing world-readable file must end up readable by the user only, as it may hold the password
+	file := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(file, []byte(`{}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0644); err != nil {
+		t.Fatal(err)
+	}
+	c := newConfig()
+	c.MpdPassword = "secret"
+	c.saveFile(file)
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Errorf("config file permissions = %o, want 600", perm)
+	}
+	loaded := newConfig()
+	loaded.loadFile(file)
+	if loaded.MpdPassword != "secret" {
+		t.Errorf("saved config wasn't loaded back: password = %q", loaded.MpdPassword)
+	}
+}
+
+func TestConfig_FailedSaveKeepsOldFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	// The directory is read-only, so the new file can't be created: the old one must stay as it was, and no temporary
+	// file may be left behind
+	dir := t.TempDir()
+	file := filepath.Join(dir, "config.json")
+	old := []byte(`{"MpdHost": "old"}`)
+	if err := os.WriteFile(file, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+
+	c := newConfig()
+	c.MpdHost = "new"
+	c.saveFile(file)
+	if data, err := os.ReadFile(file); err != nil || string(data) != string(old) {
+		t.Errorf("config file after a failed save = %q, %v, want %q", data, err, old)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("directory holds %d entries after a failed save, want only the config file", len(entries))
+	}
+}
+
+func TestConfig_SaveLeavesNoTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "config.json")
+	newConfig().saveFile(file)
+	newConfig().saveFile(file)
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Errorf("directory entries after saving = %v, want only config.json", entries)
+	}
+}
+
+func TestConfig_SaveFollowsSymlink(t *testing.T) {
+	// A config file kept elsewhere (e.g. in a dotfiles repository) and linked to must be updated, not replaced by a
+	// regular file
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles", "ymuse.json")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newConfig()
+	c.MpdHost = "linked"
+	c.saveFile(link)
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("config symlink was replaced: %v, %v", info, err)
+	}
+	loaded := newConfig()
+	loaded.loadFile(target)
+	if loaded.MpdHost != "linked" {
+		t.Errorf("symlink target's MpdHost = %q, want linked", loaded.MpdHost)
+	}
+}

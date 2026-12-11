@@ -19,11 +19,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/gotk3/gotk3/glib"
-	"github.com/yktoo/ymuse/internal/util"
 	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"sync"
+
+	"github.com/gotk3/gotk3/glib"
+	"github.com/yktoo/ymuse/internal/util"
 )
 
 // AppMetadata stores application-wide metadata such as version, license etc.
@@ -175,8 +178,9 @@ func (c *Config) Load() {
 	c.loadFile(c.getConfigFile())
 }
 
-// loadFile reads the config from the given file, leaving the current values intact for any setting it lacks. A
-// missing file is not an error
+// loadFile reads the config from the given file, leaving the current values intact for any setting it lacks, then
+// corrects any invalid value. A missing file is not an error; a file that can't be read or parsed as a whole changes
+// nothing
 func (c *Config) loadFile(file string) {
 	// Try to read the file
 	data, err := os.ReadFile(file)
@@ -191,11 +195,57 @@ func (c *Config) loadFile(file string) {
 		return
 	}
 
-	// Unmarshal the config
-	if errCheck(json.Unmarshal(data, &c), "json.Unmarshal() failed") {
+	// Unmarshal into a copy, as json.Unmarshal goes on after a value of a wrong type, leaving the config half-loaded.
+	// Unmarshalling a JSON array reuses the slice's backing array, so the lists must be copies too
+	loaded := *c
+	loaded.QueueColumns = slices.Clone(c.QueueColumns)
+	loaded.Streams = slices.Clone(c.Streams)
+	if errCheck(json.Unmarshal(data, &loaded), "json.Unmarshal() failed") {
 		return
 	}
+	loaded.normalize()
+	*c = loaded
 	log.Debugf("Loaded configuration from %s", file)
+}
+
+// normalize replaces invalid values, which a hand-edited file may contain, with the defaults
+func (c *Config) normalize() {
+	def := newConfig()
+	if c.MpdNetwork != "tcp" && c.MpdNetwork != "unix" {
+		log.Warningf("Invalid MpdNetwork %q, using %q", c.MpdNetwork, def.MpdNetwork)
+		c.MpdNetwork = def.MpdNetwork
+	}
+	fixRange("MpdPort", &c.MpdPort, 1, 65535, def.MpdPort)
+	fixRange("PlayerSeekDuration", &c.PlayerSeekDuration, 1, 3600, def.PlayerSeekDuration)
+	// The same range as in the preferences dialog
+	fixRange("PlayerAlbumArtSize", &c.PlayerAlbumArtSize, 50, 500, def.PlayerAlbumArtSize)
+	fixRange("MaxSearchResults", &c.MaxSearchResults, 1, 1_000_000, def.MaxSearchResults)
+	if _, ok := MpdTrackAttributes[c.DefaultSortAttrID]; !ok {
+		log.Warningf("Invalid DefaultSortAttrID %d, using %d", c.DefaultSortAttrID, def.DefaultSortAttrID)
+		c.DefaultSortAttrID = def.DefaultSortAttrID
+	}
+
+	// A missing column list means the default columns, whereas an empty one is the user's choice. Drop columns that
+	// don't exist or repeat
+	if c.QueueColumns == nil {
+		log.Warning("No QueueColumns, using the default ones")
+		c.QueueColumns = def.QueueColumns
+	}
+	seen := map[int]bool{}
+	c.QueueColumns = slices.DeleteFunc(c.QueueColumns, func(col ColumnSpec) bool {
+		if _, ok := MpdTrackAttributes[col.ID]; !ok || seen[col.ID] {
+			log.Warningf("Dropping invalid or repeated queue column %d", col.ID)
+			return true
+		}
+		seen[col.ID] = true
+		return false
+	})
+	for i := range c.QueueColumns {
+		c.QueueColumns[i].Width = max(c.QueueColumns[i].Width, 0)
+	}
+	if c.Streams == nil {
+		c.Streams = []StreamSpec{}
+	}
 }
 
 // MpdNetworkAddress returns the MPD network and the address string
@@ -211,7 +261,9 @@ func (c *Config) Save() {
 	c.saveFile(c.getConfigFile())
 }
 
-// saveFile writes out the config to the given file, creating its directory if needed
+// saveFile writes out the config to the given file, creating its directory if needed. The file is replaced atomically,
+// so that a failed save leaves the previous one intact, and it's readable by the user only, as it may hold the MPD
+// password
 func (c *Config) saveFile(file string) {
 	// Create the config directory if it doesn't exist
 	if errCheck(os.MkdirAll(path.Dir(file), 0755), "MkdirAll() failed") {
@@ -225,7 +277,7 @@ func (c *Config) saveFile(file string) {
 	}
 
 	// Save the config
-	if !errCheck(os.WriteFile(file, data, 0600), "WriteFile() failed") {
+	if !errCheck(writeFileAtomic(file, data), "Couldn't write the config file") {
 		log.Debugf("Saved configuration to %s", file)
 	}
 }
@@ -238,4 +290,44 @@ func (c *Config) getConfigDir() string {
 // getConfigFile returns the full path of the config file
 func (c *Config) getConfigFile() string {
 	return path.Join(c.getConfigDir(), "config.json")
+}
+
+// fixRange replaces *value with def, if it's outside [lower, upper]
+func fixRange(name string, value *int, lower, upper, def int) {
+	if *value < lower || *value > upper {
+		log.Warningf("Invalid %s %d, using %d", name, *value, def)
+		*value = def
+	}
+}
+
+// writeFileAtomic replaces file with data, readable and writable by the user only. It writes a temporary file in the
+// same directory first, then renames it over the original. If file is a symlink, the file it points to is replaced
+func writeFileAtomic(file string, data []byte) (err error) {
+	if target, err := filepath.EvalSymlinks(file); err == nil {
+		file = target
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	// CreateTemp creates the file with mode 0600
+	f, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), file)
 }
