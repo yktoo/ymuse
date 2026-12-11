@@ -58,12 +58,17 @@ func ShowOutputsDialog(parent gtk.IWindow, c *Connector) {
 	d.OutputsDialog.SetTransientFor(parent)
 
 	// Map the handlers to callback functions
-	builder.ConnectSignals(map[string]any{
-		"on_OutputsDialog_map": d.populateOutputs,
-	})
+	builder.ConnectSignals(d.signalHandlers())
 
 	// Run the dialog
 	d.OutputsDialog.Run()
+}
+
+// signalHandlers returns the callbacks for the signal handler names used in outputs.glade
+func (d *OutputsDialog) signalHandlers() map[string]any {
+	return map[string]any{
+		"on_OutputsDialog_map": d.populateOutputs,
+	}
 }
 
 func (d *OutputsDialog) switchStateSet(id int, active bool) {

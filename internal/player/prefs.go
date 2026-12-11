@@ -108,16 +108,21 @@ func ShowPreferencesDialog(parent gtk.IWindow, onMpdReconnect, onQueueColumnsCha
 	}
 
 	// Map the handlers to callback functions
-	builder.ConnectSignals(map[string]any{
+	builder.ConnectSignals(d.signalHandlers(onMpdReconnect))
+
+	// Run the dialog
+	d.PreferencesDialog.Run()
+}
+
+// signalHandlers returns the callbacks for the signal handler names used in prefs.glade
+func (d *PrefsDialog) signalHandlers(onMpdReconnect func()) map[string]any {
+	return map[string]any{
 		"on_PreferencesDialog_map":            d.onMap,
 		"on_Setting_change":                   d.onSettingChange,
 		"on_MpdReconnect":                     onMpdReconnect,
 		"on_ColumnMoveUpToolButton_clicked":   d.onColumnMoveUp,
 		"on_ColumnMoveDownToolButton_clicked": d.onColumnMoveDown,
-	})
-
-	// Run the dialog
-	d.PreferencesDialog.Run()
+	}
 }
 
 func (d *PrefsDialog) onMap() {

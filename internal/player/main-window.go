@@ -220,7 +220,48 @@ func NewMainWindow(application *gtk.Application) (*MainWindow, error) {
 	w.initWidgets()
 
 	// Map the handlers to callback functions
-	builder.ConnectSignals(map[string]any{
+	builder.ConnectSignals(w.signalHandlers())
+
+	// Synchronise settings with DBus and subscribe to changes
+	if w.dbusConn, err = dbus.SessionBus(); err != nil {
+		log.Warningf("Failed to establish DBus connection: %v", err)
+	} else {
+		glib.IdleAdd(w.updateThemeSetting)
+		w.watchThemeChanges()
+	}
+
+	// Register the main window with the app
+	application.AddWindow(w.AppWindow)
+
+	// Restore library path
+	cfg := config.GetConfig()
+	errCheck(w.libPath.Unmarshal(cfg.LibraryPath), "Failed to restore library path")
+
+	// Restore window dimensions
+	dim := cfg.MainWindowDimensions
+	if dim.Width > 0 && dim.Height > 0 {
+		w.AppWindow.Resize(dim.Width, dim.Height)
+	}
+	if dim.X >= 0 && dim.Y >= 0 {
+		w.AppWindow.Move(dim.X, dim.Y)
+	}
+	if dim.Maximized {
+		w.AppWindow.Maximize()
+	}
+
+	// Keep track of the unmaximized geometry, since that's what should be restored next time, even when the window is
+	// closed maximized
+	w.normalDim = dim
+	w.AppWindow.Connect("size-allocate", w.updateNormalDimensions)
+
+	// Instantiate a connector
+	w.connector = NewConnector(w.onConnectorStatusChange, w.onConnectorHeartbeat, w.onConnectorSubsystemChange)
+	return w, nil
+}
+
+// signalHandlers returns the callbacks for the signal handler names used in player.glade
+func (w *MainWindow) signalHandlers() map[string]any {
+	return map[string]any{
 		"on_MainWindow_delete":                         w.onDelete,
 		"on_MainWindow_map":                            w.onMap,
 		"on_MainWindow_styleUpdated":                   w.updateStyle,
@@ -261,43 +302,7 @@ func NewMainWindow(application *gtk.Application) (*MainWindow, error) {
 		"on_StreamsReplaceMenuItem_activate":           func() { w.applyStreamSelection(tbTrue) },
 		"on_StreamsEditMenuItem_activate":              w.onStreamEdit,
 		"on_StreamsDeleteMenuItem_activate":            w.onStreamDelete,
-	})
-
-	// Synchronise settings with DBus and subscribe to changes
-	if w.dbusConn, err = dbus.SessionBus(); err != nil {
-		log.Warningf("Failed to establish DBus connection: %v", err)
-	} else {
-		glib.IdleAdd(w.updateThemeSetting)
-		w.watchThemeChanges()
 	}
-
-	// Register the main window with the app
-	application.AddWindow(w.AppWindow)
-
-	// Restore library path
-	cfg := config.GetConfig()
-	errCheck(w.libPath.Unmarshal(cfg.LibraryPath), "Failed to restore library path")
-
-	// Restore window dimensions
-	dim := cfg.MainWindowDimensions
-	if dim.Width > 0 && dim.Height > 0 {
-		w.AppWindow.Resize(dim.Width, dim.Height)
-	}
-	if dim.X >= 0 && dim.Y >= 0 {
-		w.AppWindow.Move(dim.X, dim.Y)
-	}
-	if dim.Maximized {
-		w.AppWindow.Maximize()
-	}
-
-	// Keep track of the unmaximized geometry, since that's what should be restored next time, even when the window is
-	// closed maximized
-	w.normalDim = dim
-	w.AppWindow.Connect("size-allocate", w.updateNormalDimensions)
-
-	// Instantiate a connector
-	w.connector = NewConnector(w.onConnectorStatusChange, w.onConnectorHeartbeat, w.onConnectorSubsystemChange)
-	return w, nil
 }
 
 // isSystemDarkMode tells if the system is set to dark mode using the XDG portal (see
@@ -1814,20 +1819,7 @@ func (w *MainWindow) showMPDInfo() {
 	}
 
 	// Load widgets from Glade file
-	var dlg struct {
-		MPDInfoDialog           *gtk.MessageDialog
-		PropertyGrid            *gtk.Grid
-		DaemonVersionLabel      *gtk.Label
-		NumberOfArtistsLabel    *gtk.Label
-		NumberOfAlbumsLabel     *gtk.Label
-		NumberOfTracksLabel     *gtk.Label
-		TotalPlayingTimeLabel   *gtk.Label
-		LastDatabaseUpdateLabel *gtk.Label
-		DaemonUptimeLabel       *gtk.Label
-		ListeningTimeLabel      *gtk.Label
-		DecoderPluginsExpander  *gtk.Expander
-		DecoderPluginsGrid      *gtk.Grid
-	}
+	var dlg mpdInfoDialog
 	builder, err := NewBuilder(mpdInfoGlade)
 	if err == nil {
 		err = builder.BindWidgets(&dlg)
@@ -1864,6 +1856,22 @@ func (w *MainWindow) showMPDInfo() {
 	dlg.MPDInfoDialog.Run()
 }
 
+// mpdInfoDialog holds the widgets of the MPD information dialog, bound from mpd-info.glade
+type mpdInfoDialog struct {
+	MPDInfoDialog           *gtk.MessageDialog
+	PropertyGrid            *gtk.Grid
+	DaemonVersionLabel      *gtk.Label
+	NumberOfArtistsLabel    *gtk.Label
+	NumberOfAlbumsLabel     *gtk.Label
+	NumberOfTracksLabel     *gtk.Label
+	TotalPlayingTimeLabel   *gtk.Label
+	LastDatabaseUpdateLabel *gtk.Label
+	DaemonUptimeLabel       *gtk.Label
+	ListeningTimeLabel      *gtk.Label
+	DecoderPluginsExpander  *gtk.Expander
+	DecoderPluginsGrid      *gtk.Grid
+}
+
 // showOutputs shows the Outputs dialog
 func (w *MainWindow) showOutputs() {
 	ShowOutputsDialog(w.AppWindow, w.connector)
@@ -1874,15 +1882,18 @@ func (w *MainWindow) showPreferences() {
 	ShowPreferencesDialog(w.AppWindow, w.connect, w.updateQueueColumns, w.applyPlayerSettings)
 }
 
+// shortcutsWindow holds the widgets of the shortcuts window, bound from shortcuts.glade
+type shortcutsWindow struct {
+	ShortcutsWindow *gtk.ShortcutsWindow
+}
+
 // showShortcuts displays a shortcut info window
 func (w *MainWindow) showShortcuts() {
 	// Construct a window from the Glade resource
 	builder, err := NewBuilder(shortcutsGlade)
 
 	// Map the window's widgets
-	win := struct {
-		ShortcutsWindow *gtk.ShortcutsWindow
-	}{}
+	var win shortcutsWindow
 	if err == nil {
 		err = builder.BindWidgets(&win)
 	}

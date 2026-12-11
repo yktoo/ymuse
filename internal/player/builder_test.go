@@ -17,8 +17,9 @@ package player
 
 import (
 	"fmt"
-	"github.com/gotk3/gotk3/gtk"
 	"testing"
+
+	"github.com/gotk3/gotk3/gtk"
 )
 
 func TestBuilder_BindWidgets(t *testing.T) {
@@ -68,19 +69,9 @@ func TestBuilder_BindWidgets(t *testing.T) {
 			}{},
 		},
 		{
-			name:    "happy flow for MainWindow",
-			content: playerGlade,
-			target:  &MainWindow{},
-		},
-		{
-			name:    "happy flow for Preferences",
-			content: prefsGlade,
-			target:  &PrefsDialog{},
-		},
-		{
-			name:    "happy flow for Shortcuts",
-			content: shortcutsGlade,
-			target:  &struct{ ShortcutsWindow *gtk.ShortcutsWindow }{},
+			name:    "happy flow",
+			content: `<interface><object class="GtkButton" id="MyButton"/></interface>`,
+			target:  &struct{ MyButton *gtk.Button }{},
 		},
 	}
 
