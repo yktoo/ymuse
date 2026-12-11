@@ -162,8 +162,9 @@ type MainWindow struct {
 	colourBgNormal string // Normal background colour
 	colourBgActive string // Active background colour
 
-	currentQueueSize  int // Number of items in the play queue
-	currentQueueIndex int // Queue's track index (last) marked as current
+	currentQueueSize  int  // Number of items in the play queue
+	currentQueueIndex int  // Queue's track index (last) marked as current
+	queueFilterShown  bool // Whether QueueTreeView shows QueueTreeModelFilter rather than QueueListStore
 
 	libPath                *LibraryPath // Current library path
 	libPathElementToSelect string       // Library path element to select after list load (serialised)
@@ -608,10 +609,15 @@ func (w *MainWindow) onQueueSavePopoverValidate() {
 }
 
 func (w *MainWindow) onQueueSearchMode() {
-	w.queueFilter()
-
-	// Update the queue model
-	w.updateQueueTreeViewModel()
+	// Update the filter and the queue model. Change the rows' visibility while the tree view isn't showing the filter,
+	// to spare it a row-inserted or row-deleted signal per row
+	if w.QueueSearchBar.GetSearchMode() {
+		w.queueFilter()
+		w.updateQueueTreeViewModel()
+	} else {
+		w.updateQueueTreeViewModel()
+		w.queueFilter()
+	}
 
 	// Return focus to the queue on deactivating search
 	if !w.QueueSearchBar.GetSearchMode() {
@@ -994,8 +1000,12 @@ func (w *MainWindow) getQueueSelectedIndices() []int {
 	// Get selected nodes' indices
 	var indices []int
 	sel.SelectedForEach(func(model *gtk.TreeModel, path *gtk.TreePath, iter *gtk.TreeIter) {
-		// Convert the provided tree (filtered) path into unfiltered one
-		if queuePath := w.QueueTreeModelFilter.ConvertPathToChildPath(path); queuePath != nil {
+		// Convert the provided tree (filtered) path into unfiltered one, if the filter is shown
+		queuePath := path
+		if w.queueFilterShown {
+			queuePath = w.QueueTreeModelFilter.ConvertPathToChildPath(path)
+		}
+		if queuePath != nil {
 			if ix := queuePath.GetIndices(); len(ix) > 0 {
 				indices = append(indices, ix[0])
 			}
@@ -1474,24 +1484,21 @@ func (w *MainWindow) queueDelete() {
 	w.errCheckDialog(err, glib.Local("Failed to delete tracks from the queue"))
 }
 
-// queueFilter applies the currently entered filter substring to the queue
+// queueFilter applies the currently entered filter substring to the queue. When the search bar is hidden, it hides all
+// rows from QueueTreeModelFilter, which is then unused: a filter with no visible rows costs next to nothing on every
+// change in the list store
 func (w *MainWindow) queueFilter() {
-	substr := ""
+	searching := w.QueueSearchBar.GetSearchMode()
 
-	// Only use filter pattern if the search bar is visible
-	if w.QueueSearchBar.GetSearchMode() {
-		substr = util.EntryText(&w.QueueSearchEntry.Entry, "")
-	}
+	// We're going to compare case-insensitively
+	substr := strings.ToLower(util.EntryText(&w.QueueSearchEntry.Entry, ""))
 
 	// Iterate all rows in the list store
 	count := 0
 	w.QueueListStore.ForEach(func(model *gtk.TreeModel, path *gtk.TreePath, iter *gtk.TreeIter) bool {
-		// Show all rows if no search pattern given
-		visible := substr == ""
-		if !visible {
-			// We're going to compare case-insensitively
-			substr := strings.ToLower(substr)
-
+		// Show all rows if searching with no search pattern given
+		visible := searching && substr == ""
+		if searching && !visible {
 			// Scan all known columns in the row
 			for _, id := range config.MpdTrackAttributeIds {
 				// Get column's value
@@ -2549,7 +2556,7 @@ func (w *MainWindow) updateQueue() {
 		rowData[config.QueueColumnIcon] = iconName
 		rowData[config.QueueColumnFontWeight] = fontWeightNormal
 		rowData[config.QueueColumnBgColor] = w.colourBgNormal
-		rowData[config.QueueColumnVisible] = true
+		rowData[config.QueueColumnVisible] = false // Set by queueFilter() below when searching
 
 		// Create arrays (indices and values)
 		rowIndices, rowValues := make([]int, len(rowData)), make([]interface{}, len(rowData))
@@ -2568,6 +2575,11 @@ func (w *MainWindow) updateQueue() {
 		// Accumulate counters
 		totalSecs += util.ParseFloatDef(a["duration"], 0)
 		w.currentQueueSize++
+	}
+
+	// Apply the search filter, if any
+	if w.QueueSearchBar.GetSearchMode() {
+		w.queueFilter()
 	}
 
 	// Add number of tracks
@@ -2711,8 +2723,11 @@ func (w *MainWindow) updateQueueNowPlaying() {
 			return
 		}
 
-		// Convert the path into one in the filtered list
-		if treePath = w.QueueTreeModelFilter.ConvertChildPathToPath(treePath); treePath != nil {
+		// Convert the path into one in the filtered list, if it's shown
+		if w.queueFilterShown {
+			treePath = w.QueueTreeModelFilter.ConvertChildPathToPath(treePath)
+		}
+		if treePath != nil {
 			w.QueueTreeView.ScrollToCell(treePath, nil, true, 0.5, 0)
 		}
 	}
@@ -2729,6 +2744,7 @@ func (w *MainWindow) updateQueueTreeViewModel() {
 	}
 	w.QueueTreeView.SetModel(model)
 	w.QueueTreeView.SetReorderable(connected && !searching)
+	w.queueFilterShown = connected && searching
 }
 
 // updateStreams updates the current streams list contents

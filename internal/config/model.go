@@ -16,9 +16,10 @@
 package config
 
 import (
-	"github.com/yktoo/ymuse/internal/util"
 	"path"
 	"sort"
+
+	"github.com/yktoo/ymuse/internal/util"
 )
 
 // MPD's track attribute identifiers. These must precisely match the QueueListStore's columns declared in player.glade
@@ -48,10 +49,10 @@ const (
 	MTAttrLabel
 	MTAttrPos
 	// List store's "artificial" columns used for rendering
-	QueueColumnIcon
-	QueueColumnFontWeight
-	QueueColumnBgColor
-	QueueColumnVisible
+	QueueColumnIcon       // Icon
+	QueueColumnFontWeight // Font weight
+	QueueColumnBgColor    // Background colour
+	QueueColumnVisible    // Whether the row is shown in the queue search results; false for all rows unless searching
 )
 
 // MpdTrackAttribute describes an MPD's track attribute
