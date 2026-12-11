@@ -34,9 +34,12 @@ func TestCommandList(t *testing.T) {
 	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
-	// Normal command list:
+	// Normal command list: next and previous need playback
 	cmdl := cli.BeginCommandList()
-
+	for _, file := range libraryFiles(t, cli, 3) {
+		cmdl.Add(file)
+	}
+	cmdl.Play(0)
 	cmdl.Next()
 	cmdl.Next()
 	cmdl.Next()

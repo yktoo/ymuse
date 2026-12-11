@@ -116,6 +116,7 @@ func TestClient_ConcurrentCommandLists(t *testing.T) {
 		cl.Clear()
 		cl.Add("song0001.ogg")
 		cl.Add("song0002.ogg")
+		cl.Play(0)
 		cl.Next()
 		if err := cl.End(); err != nil {
 			close(stop)
@@ -168,8 +169,8 @@ func TestClient_CloseDuringCommandLists(t *testing.T) {
 	go func() {
 		for {
 			cl := c.BeginCommandList()
-			cl.Next()
-			cl.Next()
+			cl.Clear()
+			cl.Clear()
 			if err := cl.End(); err != nil {
 				done <- err
 				return

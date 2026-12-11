@@ -8,6 +8,7 @@ package mpdtest
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/textproto"
 	"slices"
@@ -184,6 +185,34 @@ func (s *server) find(args []string, fold bool) (songs []int, errMsg string) {
 }
 
 // queueChanged records a change to the queue, as MPD does: it bumps the queue version and notifies idle clients
+// directory returns the database indices of the songs directly in the directory uri ("" for the root), sorted by URI,
+// and the paths of its subdirectories, sorted. ok is false if there's no such directory
+func (s *server) directory(uri string) (songs []int, dirs []string, ok bool) {
+	prefix := ""
+	if uri != "" {
+		prefix = uri + "/"
+	}
+	seen := map[string]bool{}
+	for i, song := range s.database {
+		rest, found := strings.CutPrefix(song.File, prefix)
+		if !found {
+			continue
+		}
+		ok = true
+		if sub, _, isDeeper := strings.Cut(rest, "/"); isDeeper {
+			if !seen[sub] {
+				seen[sub] = true
+				dirs = append(dirs, prefix+sub)
+			}
+		} else {
+			songs = append(songs, i)
+		}
+	}
+	slices.SortFunc(songs, func(a, b int) int { return strings.Compare(s.database[a].File, s.database[b].File) })
+	slices.Sort(dirs)
+	return songs, dirs, ok || uri == ""
+}
+
 func (s *server) queueChanged() {
 	s.version++
 	s.emit("playlist")
@@ -293,24 +322,31 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			printf(p, "%s: %s", tag, v)
 		}
 	case "lsinfo":
-		if len(args) < 2 || args[1] == "" {
-			ack("too few arguments")
+		// The root, given as "" or no argument, also lists the stored playlists
+		uri := ""
+		if len(args) > 1 {
+			uri = strings.Trim(args[1], "/")
+		}
+		if i, ok := s.index[uri]; ok {
+			writeSong(p, s.database[i])
+			break
+		}
+		songs, dirs, ok := s.directory(uri)
+		if !ok {
+			ackWithCode(accErrorNoExist, "No such directory")
 			return
 		}
-		for _, a := range s.database {
-			printf(p, "file: %s", a.File)
-			printf(p, "Last-Modified: 2014-07-02T12:32:26Z")
-			printf(p, "Artist: Newcleus")
-			printf(p, "Title: Jam On It")
-			printf(p, "Track: 02")
+		for _, i := range songs {
+			writeSong(p, s.database[i])
 		}
-		for _, a := range []string{
-			"music/Buck 65 - Dirtbike 1",
-			"music/Howlin' Wolf - Moanin' in the Moonlight",
-		} {
-			printf(p, "directory: %s", a)
+		for _, d := range dirs {
+			printf(p, "directory: %s", d)
 		}
-		printf(p, "playlist: BBC 6 Music.m3u")
+		if uri == "" {
+			for _, name := range slices.Sorted(maps.Keys(s.playlists)) {
+				printf(p, "playlist: %s", name)
+			}
+		}
 	case "listplaylists":
 		for k := range s.playlists {
 			printf(p, "playlist: %s", k)
@@ -577,6 +613,10 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		s.emit("player")
 		s.state, s.elapsed = args[0], 0
 	case "next":
+		if s.state == "stop" {
+			ackWithCode(accErrorPlayerSync, "Not playing")
+			return
+		}
 		s.emit("player")
 		if s.pos < 0 || s.pos >= s.currentPlaylist.Len() {
 			s.pos = 0
@@ -584,6 +624,10 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		}
 		s.pos = (s.pos + 1) % s.currentPlaylist.Len()
 	case "previous":
+		if s.state == "stop" {
+			ackWithCode(accErrorPlayerSync, "Not playing")
+			return
+		}
 		s.emit("player")
 		if s.pos < 0 || s.pos >= s.currentPlaylist.Len() {
 			s.pos = 0
@@ -956,8 +1000,9 @@ var knownSubsystems = []string{
 // list and filter expressions, the queue with positions and IDs, stored playlists, status, stats, options, volume,
 // outputs and idle events, as checked against a real MPD by the contract tests of package mpd. It logs the requests it
 // receives (Commands), and allows to simulate failures: a server that never responds (Silent), a server that stops
-// responding (Stall) and a server that dies (Kill). Playback is only a state: next and previous don't fail while
-// stopped, as MPD's do.
+// responding (Stall) and a server that dies (Kill). Playback is only a state, so it can't be checked against a real MPD,
+// which can't play the contract tests' files: next and previous fail while stopped, as MPD's do, but wrap around the
+// queue's ends whatever the repeat option.
 type Server struct {
 	silent     bool            // Whether to accept connections without ever responding
 	password   string          // Password required to run commands, if any
@@ -1247,7 +1292,7 @@ func (f *Server) handleConnection(s *server, conn net.Conn) {
 	p.StartRequest(id)
 	p.EndRequest(id)
 	p.StartResponse(id)
-	printf(p, "OK MPD 0.23.0")
+	printf(p, "OK MPD 0.24.0")
 	p.EndResponse(id)
 
 	authenticated := f.password == ""

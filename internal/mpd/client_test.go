@@ -157,40 +157,58 @@ func TestPlaylistInfo(t *testing.T) {
 
 func TestListInfo(t *testing.T) {
 	t.Parallel()
-	cli, _ := newClient(t)
+	cli, _ := newClient(t, mpdtest.Library(
+		mpdtest.Song{File: "z.ogg", Duration: 5, Tags: []mpdtest.Tag{{Name: "Title", Value: "Zed"}}},
+		mpdtest.Song{File: "a/y.ogg"},
+		mpdtest.Song{File: "a/b/x.ogg"},
+		mpdtest.Song{File: "a/b/w.ogg"},
+	))
 	defer teardown(cli, t)
-
-	fileCount, dirCount, plsCount := 0, 0, 0
-
-	ls, err := cli.ListInfo("foo")
-	if err != nil {
-		t.Fatalf(`ListInfo("") failed: %v`, err)
+	if err := cli.PlaylistSave("Mix"); err != nil {
+		t.Fatalf("PlaylistSave() failed: %v", err)
 	}
-	for i, item := range ls {
-		if _, ok := item["file"]; ok {
-			fileCount++
-			for _, field := range []string{"last-modified", "artist", "title", "track"} {
-				if _, ok := item[field]; !ok {
-					t.Errorf(`ListInfo: file item %d has no "%s" field`, i, field)
-				}
+
+	// summary lists the entries' kind and name, with the file's lowercased title and duration
+	summary := func(uri string) []string {
+		t.Helper()
+		ls, err := cli.ListInfo(uri)
+		if err != nil {
+			t.Fatalf("ListInfo(%q) failed: %v", uri, err)
+		}
+		var s []string
+		for _, item := range ls {
+			switch {
+			case item["file"] != "":
+				s = append(s, "file "+item["file"]+" "+item["title"]+" "+item["duration"])
+			case item["directory"] != "":
+				s = append(s, "directory "+item["directory"])
+			case item["playlist"] != "":
+				s = append(s, "playlist "+item["playlist"])
+			default:
+				t.Errorf("ListInfo(%q): an entry is neither a file, a directory nor a playlist: %v", uri, item)
 			}
-		} else if _, ok := item["directory"]; ok {
-			dirCount++
-		} else if _, ok := item["playlist"]; ok {
-			plsCount++
-		} else {
-			t.Errorf("ListInfo: item %d has no file/directory/playlist attribute", i)
+		}
+		return s
+	}
+	for _, tt := range []struct {
+		uri  string
+		want []string
+	}{
+		// Songs, then directories, then, at the root only, the stored playlists
+		{"", []string{"file z.ogg Zed 5.000", "directory a", "playlist Mix"}},
+		{"a", []string{"file a/y.ogg  ", "directory a/b"}},
+		{"a/b/", []string{"file a/b/w.ogg  ", "file a/b/x.ogg  "}},
+		// A song lists itself
+		{"z.ogg", []string{"file z.ogg Zed 5.000"}},
+	} {
+		if got := summary(tt.uri); !slices.Equal(got, tt.want) {
+			t.Errorf("ListInfo(%q) = %q, want %q", tt.uri, got, tt.want)
 		}
 	}
 
-	if expected := 100; fileCount != expected {
-		t.Errorf(`ListInfo: expected %d files, got %d`, expected, fileCount)
-	}
-	if expected := 2; dirCount != expected {
-		t.Errorf(`ListInfo: expected %d directories, got %d`, expected, dirCount)
-	}
-	if expected := 1; plsCount != expected {
-		t.Errorf(`ListInfo: expected %d playlists, got %d`, expected, plsCount)
+	var mpdErr Error
+	if _, err := cli.ListInfo("b"); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+		t.Errorf(`ListInfo("b") error = %v, want ErrorNoExist`, err)
 	}
 }
 
@@ -216,8 +234,9 @@ func TestVersion(t *testing.T) {
 	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
-	if cli.Version() != "0.23.0" {
-		t.Errorf("Client.Version failed: %s != gompd0.1", cli.Version())
+	// The fake greets as the MPD version the contract tests were checked against
+	if got := cli.Version(); got != "0.24.0" {
+		t.Errorf("Version() = %q, want 0.24.0", got)
 	}
 }
 
@@ -412,7 +431,7 @@ func TestResponseErrorHandling(t *testing.T) {
 		"in readAttrsList": func() error { _, err := cli.PlaylistContents("does_not_exist"); return err },
 		"in readAttrs":     func() error { _, err := cli.Update(""); return err },
 		"in readOKLine":    func() error { return cli.Delete(123, -1) },
-		"in ListInfo":      func() error { _, err := cli.ListInfo(""); return err },
+		"in ListInfo":      func() error { _, err := cli.ListInfo("does_not_exist"); return err },
 		"in List":          func() error { _, err := cli.List(""); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -527,7 +546,7 @@ func TestErrorResponses(t *testing.T) {
 
 	// MPD reports the index of the failed command in a command list
 	cl := cli.BeginCommandList()
-	cl.Next()
+	cl.Clear()
 	if err := cl.Delete(12345, -1); err != nil {
 		t.Fatalf("CommandList.Delete() = %v", err)
 	}

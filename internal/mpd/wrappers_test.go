@@ -78,7 +78,7 @@ func TestWrappers_ProtocolLines(t *testing.T) {
 		{"Find", func() error { return ignore(c.Find("Artist", "Artist 1")) }, []string{`find "Artist" "Artist 1"`}},
 		{"Search", func() error { return ignore(c.Search(`(Artist contains "tist 1")`)) }, []string{`search "(Artist contains \"tist 1\")"`}},
 		{"List", func() error { return ignore(c.List("Artist", "Genre", "Rock")) }, []string{`list "Artist" "Genre" "Rock"`}},
-		{"ListInfo", func() error { return ignore(c.ListInfo("music")) }, []string{`lsinfo "music"`}},
+		{"ListInfo", func() error { return ignore(c.ListInfo("song0001.ogg")) }, []string{`lsinfo "song0001.ogg"`}},
 		{"ListOutputs", func() error { return ignore(c.ListOutputs()) }, []string{"outputs"}},
 		{"EnableOutput", func() error { return c.EnableOutput(1) }, []string{"enableoutput 1"}},
 		{"DisableOutput", func() error { return c.DisableOutput(0) }, []string{"disableoutput 0"}},

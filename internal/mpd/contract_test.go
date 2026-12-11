@@ -144,21 +144,31 @@ var contractCases = []contractCase{
 		},
 	},
 	{
-		name:    "list a directory with lsinfo",
-		fakeGap: "lsinfo serves canned entries, not the library, and rejects the root",
+		name: "list a directory with lsinfo",
 		run: func(t *testing.T, env contractEnv) {
+			// The root holds the directories and the stored playlists
+			if err := env.c.PlaylistSave("lsinfo"); err != nil {
+				t.Fatalf("PlaylistSave() error = %v", err)
+			}
+			defer func() { _ = env.c.PlaylistRemove("lsinfo") }()
 			root, err := env.c.ListInfo("")
 			if err != nil {
 				t.Fatalf(`ListInfo("") error = %v`, err)
 			}
-			var dirs []string
+			var dirs, playlists []string
 			for _, a := range root {
 				if d, ok := a["directory"]; ok {
 					dirs = append(dirs, d)
 				}
+				if p, ok := a["playlist"]; ok {
+					playlists = append(playlists, p)
+				}
 			}
 			if want := []string{"rock", "world"}; !slices.Equal(dirs, want) {
 				t.Errorf(`ListInfo("") directories = %q, want %q`, dirs, want)
+			}
+			if !slices.Contains(playlists, "lsinfo") {
+				t.Errorf(`ListInfo("") playlists = %q, want them to include "lsinfo"`, playlists)
 			}
 
 			// Keys are lowercased, and a tag with several values keeps them all
@@ -172,6 +182,35 @@ var contractCases = []contractCase{
 			for _, a := range world {
 				if a["file"] == "world/duet.flac" && a["artist"] != "One; Two" {
 					t.Errorf(`ListInfo("world"): duet's artist = %q, want "One; Two"`, a["artist"])
+				}
+			}
+
+			// A song lists itself, and a missing directory is an error
+			song, err := env.c.ListInfo("world/duet.flac")
+			if err != nil || len(song) != 1 || song[0]["file"] != "world/duet.flac" || song[0]["duration"] == "" {
+				t.Errorf(`ListInfo("world/duet.flac") = %v, %v, want the song with its duration`, song, err)
+			}
+			var mpdErr Error
+			if _, err := env.c.ListInfo("nowhere"); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf(`ListInfo("nowhere") error = %v, want ErrorNoExist`, err)
+			}
+		},
+	},
+	{
+		name: "next and previous while stopped",
+		run: func(t *testing.T, env contractEnv) {
+			for _, file := range contractFiles(func(contractTrack) bool { return true })[:2] {
+				if err := env.c.Add(file); err != nil {
+					t.Fatalf("Add(%q) error = %v", file, err)
+				}
+			}
+			if err := env.c.Stop(); err != nil {
+				t.Fatalf("Stop() error = %v", err)
+			}
+			for name, fn := range map[string]func() error{"Next": env.c.Next, "Previous": env.c.Previous} {
+				var mpdErr Error
+				if err := fn(); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorPlayerSync {
+					t.Errorf("%s() while stopped error = %v, want ErrorPlayerSync", name, err)
 				}
 			}
 		},
