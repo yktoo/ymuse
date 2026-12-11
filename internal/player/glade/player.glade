@@ -137,7 +137,6 @@
       <!-- column-name Visible -->
       <column type="gboolean"/>
     </columns>
-    <signal name="row-changed" handler="on_QueueListStore_rowChanged" swapped="no"/>
   </object>
   <object class="GtkTreeModelFilter" id="QueueTreeModelFilter">
     <property name="child-model">QueueListStore</property>
@@ -689,6 +688,8 @@
                         <property name="fixed-height-mode">True</property>
                         <property name="show-expanders">False</property>
                         <signal name="button-press-event" handler="on_QueueTreeView_buttonPress" swapped="no"/>
+                        <signal name="drag-begin" handler="on_QueueTreeView_dragBegin" swapped="no"/>
+                        <signal name="drag-end" handler="on_QueueTreeView_dragEnd" swapped="no"/>
                         <signal name="key-press-event" handler="on_QueueTreeView_keyPress" swapped="no"/>
                         <child internal-child="selection">
                           <object class="GtkTreeSelection" id="QueueTreeSelection">

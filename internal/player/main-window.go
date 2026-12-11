@@ -162,9 +162,10 @@ type MainWindow struct {
 	colourBgNormal string // Normal background colour
 	colourBgActive string // Active background colour
 
-	currentQueueSize  int  // Number of items in the play queue
-	currentQueueIndex int  // Queue's track index (last) marked as current
-	queueFilterShown  bool // Whether QueueTreeView shows QueueTreeModelFilter rather than QueueListStore
+	currentQueueSize  int               // Number of items in the play queue
+	currentQueueIndex int               // Queue's track index (last) marked as current
+	queueFilterShown  bool              // Whether QueueTreeView shows QueueTreeModelFilter rather than QueueListStore
+	queueReorderSig   glib.SignalHandle // QueueListStore's row-changed handler, connected only while dragging a row
 
 	libPath                *LibraryPath // Current library path
 	libPathElementToSelect string       // Library path element to select after list load (serialised)
@@ -224,7 +225,8 @@ func NewMainWindow(application *gtk.Application) (*MainWindow, error) {
 		"on_MainWindow_map":                            w.onMap,
 		"on_MainWindow_styleUpdated":                   w.updateStyle,
 		"on_MainStack_switched":                        w.focusMainList,
-		"on_QueueListStore_rowChanged":                 w.onQueueReorder,
+		"on_QueueTreeView_dragBegin":                   w.onQueueTreeViewDragBegin,
+		"on_QueueTreeView_dragEnd":                     w.onQueueTreeViewDragEnd,
 		"on_QueueTreeView_buttonPress":                 w.onQueueTreeViewButtonPress,
 		"on_QueueTreeView_keyPress":                    w.onQueueTreeViewKeyPress,
 		"on_QueueTreeSelection_changed":                w.updateQueueActions,
@@ -547,6 +549,8 @@ func (w *MainWindow) onPlayPositionButtonEvent(_ interface{}, event *gdk.Event) 
 	}
 }
 
+// onQueueReorder handles a row dropped in the queue tree view, which the list store reports as a row-changed signal for
+// the row copied to its new position. It moves the track accordingly in MPD
 func (w *MainWindow) onQueueReorder(self *gtk.ListStore, path *gtk.TreePath, iter *gtk.TreeIter) {
 	// Make sure the list order is recovered should the reordering fail
 	var err error
@@ -625,6 +629,23 @@ func (w *MainWindow) onQueueSearchMode() {
 	}
 }
 
+func (w *MainWindow) onQueueTreeViewButtonPress(_ *gtk.TreeView, event *gdk.Event) bool {
+	switch btn := gdk.EventButtonNewFromEvent(event); btn.Type() {
+	// Mouse click
+	case gdk.EVENT_BUTTON_PRESS:
+		// Right click
+		if btn.Button() == 3 {
+			w.QueueMenu.PopupAtPointer(event)
+			// Stop event propagation
+			return true
+		}
+	// Double click
+	case gdk.EVENT_DOUBLE_BUTTON_PRESS:
+		w.applyQueueSelection()
+	}
+	return false
+}
+
 func (w *MainWindow) onQueueTreeViewColClicked(col *gtk.TreeViewColumn, index int, attr *config.MpdTrackAttribute) {
 	log.Debugf("onQueueTreeViewColClicked(col, %v, %v)", index, *attr)
 
@@ -653,21 +674,19 @@ func (w *MainWindow) onQueueTreeViewColClicked(col *gtk.TreeViewColumn, index in
 	w.queueSort(attr, descending)
 }
 
-func (w *MainWindow) onQueueTreeViewButtonPress(_ *gtk.TreeView, event *gdk.Event) bool {
-	switch btn := gdk.EventButtonNewFromEvent(event); btn.Type() {
-	// Mouse click
-	case gdk.EVENT_BUTTON_PRESS:
-		// Right click
-		if btn.Button() == 3 {
-			w.QueueMenu.PopupAtPointer(event)
-			// Stop event propagation
-			return true
-		}
-	// Double click
-	case gdk.EVENT_DOUBLE_BUTTON_PRESS:
-		w.applyQueueSelection()
+// onQueueTreeViewDragBegin starts watching QueueListStore for a row dropped by the user. The handler is only connected
+// for the duration of the drag, so that other changes to the store, such as filtering, don't have to pass through it
+func (w *MainWindow) onQueueTreeViewDragBegin() {
+	w.onQueueTreeViewDragEnd()
+	w.queueReorderSig = w.QueueListStore.Connect("row-changed", w.onQueueReorder)
+}
+
+// onQueueTreeViewDragEnd stops watching QueueListStore for a dropped row
+func (w *MainWindow) onQueueTreeViewDragEnd() {
+	if w.queueReorderSig != 0 {
+		w.QueueListStore.HandlerDisconnect(w.queueReorderSig)
+		w.queueReorderSig = 0
 	}
-	return false
 }
 
 func (w *MainWindow) onQueueTreeViewKeyPress(_ *gtk.TreeView, event *gdk.Event) {
