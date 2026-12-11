@@ -220,7 +220,7 @@ func NewMainWindow(application *gtk.Application) (*MainWindow, error) {
 	w.initWidgets()
 
 	// Map the handlers to callback functions
-	builder.ConnectSignals(map[string]interface{}{
+	builder.ConnectSignals(map[string]any{
 		"on_MainWindow_delete":                         w.onDelete,
 		"on_MainWindow_map":                            w.onMap,
 		"on_MainWindow_styleUpdated":                   w.updateStyle,
@@ -535,7 +535,7 @@ func (w *MainWindow) onLibraryPathChanged() {
 	}
 }
 
-func (w *MainWindow) onPlayPositionButtonEvent(_ interface{}, event *gdk.Event) {
+func (w *MainWindow) onPlayPositionButtonEvent(_ any, event *gdk.Event) {
 	switch gdk.EventButtonNewFromEvent(event).Type() {
 	case gdk.EVENT_BUTTON_PRESS:
 		w.playPosUpdating = true
@@ -901,13 +901,7 @@ func (w *MainWindow) applyPlayerSettings() {
 	w.QueueToolbar.SetVisible(cfg.QueueToolbar)
 
 	// Compile and apply the track title template
-	tmpl, err := template.New("playerTitle").
-		Funcs(template.FuncMap{
-			"default":  util.Default,
-			"dirname":  path.Dir,
-			"basename": path.Base,
-		}).
-		Parse(cfg.PlayerTitleTemplate)
+	tmpl, err := config.ParsePlayerTitleTemplate(cfg.PlayerTitleTemplate)
 	if errCheck(err, "Template parse error") {
 		w.playerTitleTemplate = template.Must(
 			template.New("error").Parse("<span foreground=\"red\">[" + glib.Local("Player title template error, check log") + "]</span>"))
@@ -1202,8 +1196,6 @@ func (w *MainWindow) libraryAddToPlaylist() {
 	// Clean up and repopulate the menu with playlists
 	util.ClearChildren(w.LibraryAddToPlaylistBox.Container)
 	for _, name := range w.connector.GetPlaylists() {
-		name := name // Make an in-loop copy
-
 		// Make a new button
 		btn, err := gtk.ModelButtonNew()
 		if errCheck(err, "ModelButtonNew() failed") {
@@ -1515,27 +1507,15 @@ func (w *MainWindow) queueFilter() {
 	// Iterate all rows in the list store
 	count := 0
 	w.QueueListStore.ForEach(func(model *gtk.TreeModel, path *gtk.TreePath, iter *gtk.TreeIter) bool {
-		// Show all rows if searching with no search pattern given
-		visible := searching && substr == ""
-		if searching && !visible {
-			// Scan all known columns in the row
-			for _, id := range config.MpdTrackAttributeIds {
-				// Get column's value
-				v, err := model.GetValue(iter, id)
-				if errCheck(err, "queueFilter(): QueueListStore.GetValue() failed") {
-					continue
-				}
-
-				// Convert the value into a string (ignore any error caused by a missing value as we don't store them)
-				s, _ := v.GetString()
-
-				// Check for a match and stop checking if match has already been found
-				visible = s != "" && strings.Contains(strings.ToLower(s), substr)
-				if visible {
-					break
-				}
+		visible := queueRowVisible(searching, substr, func(attrID int) string {
+			v, err := model.GetValue(iter, attrID)
+			if errCheck(err, "queueFilter(): QueueListStore.GetValue() failed") {
+				return ""
 			}
-		}
+			// Convert the value into a string (ignore any error caused by a missing value as we don't store them)
+			s, _ := v.GetString()
+			return s
+		})
 
 		// Modify the row's visibility
 		if err := w.QueueListStore.SetValue(iter, config.QueueColumnVisible, visible); errCheck(err, "queueFilter(): QueueListStore.SetValue() failed") {
@@ -1741,20 +1721,7 @@ func (w *MainWindow) queueSort(attr *config.MpdTrackAttribute, descending bool) 
 		}
 
 		// Sort the list
-		sort.SliceStable(attrs, func(i, j int) bool {
-			a, b := attrs[i][attr.AttrName], attrs[j][attr.AttrName]
-			if attr.Numeric {
-				an, bn := util.ParseFloatDef(a, 0), util.ParseFloatDef(b, 0)
-				if descending {
-					return bn < an
-				}
-				return an < bn
-			}
-			if descending {
-				return b < a
-			}
-			return a < b
-		})
+		sortQueueTracks(attrs, attr, descending)
 
 		// Post the changes back to MPD
 		commands := client.BeginCommandList()
@@ -2001,7 +1968,7 @@ func (w *MainWindow) setQueueHighlight(index int, selected bool) {
 				bgColor = w.colourBgActive
 			}
 			errCheck(
-				w.QueueListStore.SetCols(iter, map[int]interface{}{
+				w.QueueListStore.SetCols(iter, map[int]any{
 					config.QueueColumnFontWeight: weight,
 					config.QueueColumnBgColor:    bgColor,
 				}),
@@ -2137,7 +2104,6 @@ func (w *MainWindow) updateLibrary() {
 	var rowToSelect *gtk.ListBoxRow
 	countItems, limited := 0, false
 	for _, element := range elements {
-		element := element // Make an in-loop copy for closures
 		label := element.Label()
 		markup := false
 		var buttons []gtk.IWidget
@@ -2259,7 +2225,6 @@ func (w *MainWindow) updateLibraryPath() {
 	// Create buttons for path elements
 	for i, element := range w.libPath.Elements() {
 		// Create a button. The last button must be depressed
-		i := i // Make an in-loop copy of i
 		util.NewBoxToggleButton(
 			w.LibraryPathBox,
 			element.Label(),
@@ -2533,52 +2498,19 @@ func (w *MainWindow) updateQueue() {
 	// Repopulate the queue list store
 	totalSecs := 0.0
 	for _, a := range attrs {
-		rowData := make(map[int]interface{})
-		// Iterate attributes
-		for id, mpdAttr := range config.MpdTrackAttributes {
-			// Fetch the raw attribute value, if any
-			value, ok := a[mpdAttr.AttrName]
-			if !ok {
-				continue
-			}
-
-			// Format the value if needed
-			if mpdAttr.Formatter != nil {
-				value = mpdAttr.Formatter(value)
-			}
-
-			// Only store non-empty values
-			if value != "" {
-				rowData[id] = value
-			}
-		}
-
-		// Check for possible fallbacks once all values are known
-		for id, mpdAttr := range config.MpdTrackAttributes {
-			// If no value for attribute and there are fallback attributes
-			if _, ok := rowData[id]; !ok && mpdAttr.FallbackAttrIDs != nil {
-				// Pick the first available value from fallback list
-				for _, fbId := range mpdAttr.FallbackAttrIDs {
-					if value, ok := rowData[fbId]; ok {
-						rowData[id] = value
-						break
-					}
-				}
-			}
+		rowData := make(map[int]any)
+		for id, value := range queueRowValues(a) {
+			rowData[id] = value
 		}
 
 		// Add the "artificial" column values
-		iconName := "ymuse-audio-file"
-		if uri, ok := a["file"]; ok && util.IsStreamURI(uri) {
-			iconName = "ymuse-stream"
-		}
-		rowData[config.QueueColumnIcon] = iconName
+		rowData[config.QueueColumnIcon] = queueRowIcon(a)
 		rowData[config.QueueColumnFontWeight] = fontWeightNormal
 		rowData[config.QueueColumnBgColor] = w.colourBgNormal
 		rowData[config.QueueColumnVisible] = false // Set by queueFilter() below when searching
 
 		// Create arrays (indices and values)
-		rowIndices, rowValues := make([]int, len(rowData)), make([]interface{}, len(rowData))
+		rowIndices, rowValues := make([]int, len(rowData)), make([]any, len(rowData))
 		colIdx := 0
 		for key, value := range rowData {
 			rowIndices[colIdx] = key
@@ -2601,24 +2533,8 @@ func (w *MainWindow) updateQueue() {
 		w.queueFilter()
 	}
 
-	// Add number of tracks
-	var status string
-	switch w.currentQueueSize {
-	case 0:
-		status = glib.Local("Queue is empty")
-	case 1:
-		status = glib.Local("One track")
-	default:
-		status = fmt.Sprintf(glib.Local("%d tracks"), len(attrs))
-	}
-
-	// Add playing time, if any
-	if totalSecs > 0 {
-		status += ", " + fmt.Sprintf(glib.Local("playing time %s"), util.FormatSeconds(totalSecs))
-	}
-
 	// Update the queue info
-	w.QueueInfoLabel.SetText(status)
+	w.QueueInfoLabel.SetText(queueSummary(w.currentQueueSize, totalSecs))
 
 	// Update queue actions
 	w.updateQueueActions()
@@ -2633,7 +2549,7 @@ func (w *MainWindow) updateQueue() {
 // updateQueueColumns updates the columns in the play queue tree view
 func (w *MainWindow) updateQueueColumns() {
 	// Remove all columns
-	w.QueueTreeView.GetColumns().Foreach(func(item interface{}) {
+	w.QueueTreeView.GetColumns().Foreach(func(item any) {
 		w.QueueTreeView.RemoveColumn(item.(*gtk.TreeViewColumn))
 	})
 
@@ -2650,8 +2566,6 @@ func (w *MainWindow) updateQueueColumns() {
 
 	// Add selected columns
 	for index, colSpec := range config.GetConfig().QueueColumns {
-		index := index // Make an in-loop copy of index for the closures below
-
 		// Fetch the attribute by its ID
 		attr, ok := config.MpdTrackAttributes[colSpec.ID]
 		if !ok {
@@ -2780,7 +2694,6 @@ func (w *MainWindow) updateStreams() {
 	// Repopulate the streams list
 	var rowToSelect *gtk.ListBoxRow
 	for _, stream := range config.GetConfig().Streams {
-		stream := stream // Make an in-loop copy of the var
 		row, _, err := util.NewListBoxRow(
 			w.StreamsListBox,
 			false,

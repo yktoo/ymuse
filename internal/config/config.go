@@ -172,8 +172,13 @@ func newConfig() *Config {
 
 // Load reads the config from the default file
 func (c *Config) Load() {
+	c.loadFile(c.getConfigFile())
+}
+
+// loadFile reads the config from the given file, leaving the current values intact for any setting it lacks. A
+// missing file is not an error
+func (c *Config) loadFile(file string) {
 	// Try to read the file
-	file := c.getConfigFile()
 	data, err := os.ReadFile(file)
 
 	// Ignore if the file isn't there
@@ -203,8 +208,13 @@ func (c *Config) MpdNetworkAddress() (string, string) {
 
 // Save writes out the config to the default file
 func (c *Config) Save() {
+	c.saveFile(c.getConfigFile())
+}
+
+// saveFile writes out the config to the given file, creating its directory if needed
+func (c *Config) saveFile(file string) {
 	// Create the config directory if it doesn't exist
-	if errCheck(os.MkdirAll(c.getConfigDir(), 0755), "MkdirAll() failed") {
+	if errCheck(os.MkdirAll(path.Dir(file), 0755), "MkdirAll() failed") {
 		return
 	}
 
@@ -215,7 +225,6 @@ func (c *Config) Save() {
 	}
 
 	// Save the config
-	file := c.getConfigFile()
 	if !errCheck(os.WriteFile(file, data, 0600), "WriteFile() failed") {
 		log.Debugf("Saved configuration to %s", file)
 	}

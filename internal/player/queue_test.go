@@ -1,0 +1,254 @@
+/*
+ *   Copyright 2026 Dmitry Kann
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package player
+
+import (
+	"encoding/xml"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/yktoo/ymuse/internal/config"
+	"github.com/yktoo/ymuse/internal/mpd"
+)
+
+func TestQueueListStoreColumns(t *testing.T) {
+	// The QueueListStore columns in player.glade must match the attribute IDs and the artificial column indices
+	var doc struct {
+		Objects []struct {
+			Class   string `xml:"class,attr"`
+			ID      string `xml:"id,attr"`
+			Columns []struct {
+				Type string `xml:"type,attr"`
+			} `xml:"columns>column"`
+		} `xml:"object"`
+	}
+	if err := xml.Unmarshal([]byte(playerGlade), &doc); err != nil {
+		t.Fatalf("failed to parse player.glade: %v", err)
+	}
+
+	var types []string
+	for _, o := range doc.Objects {
+		if o.ID == "QueueListStore" {
+			for _, c := range o.Columns {
+				types = append(types, c.Type)
+			}
+		}
+	}
+	want := map[int]string{
+		config.QueueColumnIcon:       "gchararray",
+		config.QueueColumnFontWeight: "guint",
+		config.QueueColumnBgColor:    "gchararray",
+		config.QueueColumnVisible:    "gboolean",
+	}
+	for id := range config.MpdTrackAttributes {
+		want[id] = "gchararray"
+	}
+	if len(types) != len(want) {
+		t.Fatalf("QueueListStore has %d columns, want %d", len(types), len(want))
+	}
+	for i, typ := range types {
+		if typ != want[i] {
+			t.Errorf("QueueListStore column %d has type %s, want %s", i, typ, want[i])
+		}
+	}
+}
+
+func TestQueueRowValues(t *testing.T) {
+	tests := []struct {
+		name  string
+		attrs mpd.Attrs
+		want  map[int]string
+	}{
+		{
+			name: "tagged track",
+			attrs: mpd.Attrs{
+				"file": "Jazz/Miles/01 So What.flac", "Title": "So What", "Artist": "Miles Davis",
+				"duration": "562.1", "Pos": "3", "Last-Modified": "2020-01-01",
+			},
+			want: map[int]string{
+				config.MTAttrPath:      "Jazz/Miles/01 So What.flac",
+				config.MTAttrDirectory: "Jazz/Miles",
+				config.MTAttrFile:      "01 So What.flac",
+				config.MTAttrTrack:     "So What",
+				config.MTAttrArtist:    "Miles Davis",
+				config.MTAttrLength:    "9:22",
+				config.MTAttrPos:       "3",
+			},
+		},
+		{
+			name:  "stream falls back to name",
+			attrs: mpd.Attrs{"file": "http://radio/stream", "Name": "Radio One"},
+			want: map[int]string{
+				config.MTAttrPath:      "http://radio/stream",
+				config.MTAttrDirectory: "http:/radio", // FIXME path.Dir() collapses the "//" in stream URIs
+				config.MTAttrFile:      "stream",
+				config.MTAttrName:      "Radio One",
+				config.MTAttrTrack:     "Radio One",
+			},
+		},
+		{
+			name:  "untagged file falls back to path, empty values are dropped",
+			attrs: mpd.Attrs{"file": "a/b.flac", "Title": "", "Artist": ""},
+			want: map[int]string{
+				config.MTAttrPath:      "a/b.flac",
+				config.MTAttrDirectory: "a",
+				config.MTAttrFile:      "b.flac",
+				config.MTAttrTrack:     "a/b.flac",
+			},
+		},
+		{name: "nothing", attrs: mpd.Attrs{}, want: map[int]string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := queueRowValues(tt.attrs); !maps.Equal(got, tt.want) {
+				t.Errorf("queueRowValues() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestQueueRowIcon(t *testing.T) {
+	tests := []struct {
+		attrs mpd.Attrs
+		want  string
+	}{
+		{mpd.Attrs{"file": "a/b.flac"}, "ymuse-audio-file"},
+		{mpd.Attrs{"file": "https://radio/stream"}, "ymuse-stream"},
+		{mpd.Attrs{}, "ymuse-audio-file"},
+	}
+	for _, tt := range tests {
+		if got := queueRowIcon(tt.attrs); got != tt.want {
+			t.Errorf("queueRowIcon(%v) = %q, want %q", tt.attrs, got, tt.want)
+		}
+	}
+}
+
+func TestQueueSummary(t *testing.T) {
+	tests := []struct {
+		count     int
+		totalSecs float64
+		want      string
+	}{
+		{0, 0, "Queue is empty"},
+		{1, 0, "One track"},
+		{1, 61, "One track, playing time 1:01"},
+		{12, 3725, "12 tracks, playing time 1:02:05"},
+	}
+	for _, tt := range tests {
+		if got := queueSummary(tt.count, tt.totalSecs); got != tt.want {
+			t.Errorf("queueSummary(%d, %v) = %q, want %q", tt.count, tt.totalSecs, got, tt.want)
+		}
+	}
+}
+
+func TestQueueRowVisible(t *testing.T) {
+	row := map[int]string{
+		config.MTAttrArtist: "Miles Davis",
+		config.MTAttrTrack:  "So What",
+		config.MTAttrYear:   "1959",
+	}
+	value := func(id int) string { return row[id] }
+
+	tests := []struct {
+		name      string
+		searching bool
+		substr    string
+		want      bool
+	}{
+		{"not searching", false, "", false},
+		{"not searching, pattern ignored", false, "miles", false},
+		{"searching, empty pattern", true, "", true},
+		{"match in one column", true, "miles", true},
+		{"match in another column", true, "so wh", true},
+		{"numeric match", true, "195", true},
+		{"no match", true, "coltrane", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := queueRowVisible(tt.searching, tt.substr, value); got != tt.want {
+				t.Errorf("queueRowVisible(%v, %q) = %v, want %v", tt.searching, tt.substr, got, tt.want)
+			}
+		})
+	}
+
+	// The match is case-insensitive on the row side; the pattern is expected in lowercase
+	if !queueRowVisible(true, "davis", func(int) string { return "MILES DAVIS" }) {
+		t.Error("queueRowVisible() is case-sensitive")
+	}
+
+	// Rows without any values never match a pattern
+	if queueRowVisible(true, "x", func(int) string { return "" }) {
+		t.Error("queueRowVisible() matched an empty row")
+	}
+}
+
+func TestSortQueueTracks(t *testing.T) {
+	// Tracks named by Id, so the resulting order is easy to compare
+	tracks := func() []mpd.Attrs {
+		return []mpd.Attrs{
+			{"Id": "1", "Artist": "beta", "Track": "10"},
+			{"Id": "2", "Artist": "Alpha", "Track": "9"},
+			{"Id": "3", "Track": "x"}, // Missing artist, non-numeric track number
+			{"Id": "4", "Artist": "alpha", "Track": "9"},
+			{"Id": "5", "Artist": "beta", "Track": "1.5"},
+		}
+	}
+	ids := func(attrs []mpd.Attrs) string {
+		var s []string
+		for _, a := range attrs {
+			s = append(s, a["Id"])
+		}
+		return strings.Join(s, ",")
+	}
+	artist, number := config.MpdTrackAttributes[config.MTAttrArtist], config.MpdTrackAttributes[config.MTAttrNumber]
+
+	tests := []struct {
+		name       string
+		attr       *config.MpdTrackAttribute
+		descending bool
+		want       string
+	}{
+		// Strings sort bytewise ("Alpha" < "alpha"), missing values first; equal ones keep their order
+		{"string ascending", &artist, false, "3,2,4,1,5"},
+		{"string descending", &artist, true, "1,5,4,2,3"},
+		// Numbers sort numerically (not "10" < "9"), non-numeric ones count as 0
+		{"numeric ascending", &number, false, "3,5,2,4,1"},
+		{"numeric descending", &number, true, "1,2,4,5,3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attrs := tracks()
+			sortQueueTracks(attrs, tt.attr, tt.descending)
+			if got := ids(attrs); got != tt.want {
+				t.Errorf("sorted Ids = %s, want %s", got, tt.want)
+			}
+		})
+	}
+
+	// Sorting an empty queue is fine
+	sortQueueTracks(nil, &artist, false)
+
+	// Sorting twice is stable
+	attrs := tracks()
+	sortQueueTracks(attrs, &number, false)
+	once := slices.Clone(attrs)
+	sortQueueTracks(attrs, &number, false)
+	if ids(attrs) != ids(once) {
+		t.Errorf("second sort changed the order: %s, then %s", ids(once), ids(attrs))
+	}
+}
