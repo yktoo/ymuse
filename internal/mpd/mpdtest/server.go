@@ -8,6 +8,7 @@ package mpdtest
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/textproto"
 	"slices"
@@ -26,6 +27,7 @@ type attrs map[string]string
 const (
 	accErrorArg     = 2
 	accErrorUnknown = 5
+	accErrorNoExist = 50
 )
 
 func unquote(line string, start int) (string, int) {
@@ -137,7 +139,14 @@ type server struct {
 	quit            chan struct{}            // Closed once the server is shut down
 }
 
-func newServer() *server {
+// Song is a library entry for the Library option: its URI and its tags, keyed by MPD tag name (Artist, Title…)
+type Song struct {
+	File string
+	Tags map[string]string
+}
+
+// newServer returns a fresh server state. Its database holds library, or if that's nil, 100 generated songs
+func newServer(library []Song) *server {
 	s := &server{
 		state:           "stop",
 		database:        make([]attrs, 100),
@@ -148,6 +157,15 @@ func newServer() *server {
 		artwork:         []byte{0x01, 0x02, 0x03, 0x04, 0x05},
 		idleClients:     make(map[*idleClient]struct{}),
 		quit:            make(chan struct{}),
+	}
+	if library != nil {
+		s.database = make([]attrs, len(library))
+		for i, song := range library {
+			s.database[i] = attrs{"file": song.File}
+			maps.Copy(s.database[i], song.Tags)
+			s.index[song.File] = i
+		}
+		return s
 	}
 	for i := 0; i < len(s.database); i++ {
 		s.database[i] = make(attrs, 5)
@@ -164,7 +182,16 @@ func newServer() *server {
 }
 
 // findTags lists the tags find and findadd accept, by their lowercase name
-var findTags = map[string]string{"file": "file", "artist": "Artist", "genre": "Genre"}
+var findTags = map[string]string{
+	"file":        "file",
+	"artist":      "Artist",
+	"albumartist": "AlbumArtist",
+	"album":       "Album",
+	"title":       "Title",
+	"track":       "Track",
+	"genre":       "Genre",
+	"date":        "Date",
+}
 
 // find returns the database indices of the songs matching all the tag/value pairs in args (the old, pre-filter
 // expression syntax), in database order. A missing tag matches an empty value. On error, it returns an ACK message
@@ -381,9 +408,9 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		}
 		for _, i := range songs {
 			printf(p, "file: %s", s.database[i]["file"])
-			for _, tag := range []string{"Artist", "Genre"} {
-				if v, ok := s.database[i][tag]; ok {
-					printf(p, "%s: %s", tag, v)
+			for _, tag := range slices.Sorted(maps.Keys(s.database[i])) {
+				if tag != "file" {
+					printf(p, "%s: %s", tag, s.database[i][tag])
 				}
 			}
 		}
@@ -403,7 +430,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		}
 		i, ok := s.index[args[1]]
 		if !ok {
-			ack("URI not found")
+			ackWithCode(accErrorNoExist, "No such directory")
 			return
 		}
 		s.currentPlaylist.Add(i)
@@ -765,6 +792,7 @@ type Server struct {
 	writeDelay time.Duration   // Delay before each write to a client
 	maxConns   int             // Maximum number of open connections, 0 if unlimited
 	forbidden  map[string]bool // Commands refused for lack of permission, even after authentication
+	library    []Song          // Songs in the database; nil for the generated library
 
 	mu      sync.Mutex
 	addr    string                // Address the server is listening on
@@ -805,6 +833,11 @@ func Forbid(commands ...string) Option {
 			f.forbidden[cmd] = true
 		}
 	}
+}
+
+// Library replaces the generated library of 100 songs with the given songs, in that order.
+func Library(songs ...Song) Option {
+	return func(f *Server) { f.library = songs }
 }
 
 // WriteDelay makes the server pause for d before every write to a client, which normally happens once per response
@@ -867,7 +900,7 @@ func (f *Server) Addr() string {
 func (f *Server) run() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.srv, f.conns = newServer(), map[net.Conn]struct{}{}
+	f.srv, f.conns = newServer(f.library), map[net.Conn]struct{}{}
 }
 
 func (f *Server) accept(ln net.Listener) {
