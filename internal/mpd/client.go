@@ -102,8 +102,20 @@ func (e Error) Error() string {
 	return e.Message
 }
 
-// Attrs is a set of attributes returned by MPD.
+// Attrs is a set of attributes returned by MPD. A tag MPD sends several times, one line per value (e.g. two Artist
+// lines for a duet), holds all the values in order, joined with "; ".
 type Attrs map[string]string
+
+// attrValueSeparator separates the values of a key MPD sends several times
+const attrValueSeparator = "; "
+
+// add sets the key to the value, or appends the value to the key's existing one.
+func (a Attrs) add(key, value string) {
+	if old, ok := a[key]; ok {
+		value = old + attrValueSeparator + value
+	}
+	a[key] = value
+}
 
 // Version returns the protocol version used as provided during the handshake.
 func (c *Client) Version() string {
@@ -313,7 +325,7 @@ func (c *Client) readAttrsList(startKey string) (attrs []Attrs, err error) {
 		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		attrs[len(attrs)-1][before] = after
+		attrs[len(attrs)-1].add(before, after)
 	}
 	return attrs, nil
 }
@@ -332,8 +344,7 @@ func (c *Client) readAttrs(terminator string) (attrs Attrs, err error) {
 		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		key := before
-		attrs[key] = after
+		attrs.add(before, after)
 	}
 	return
 }
@@ -666,7 +677,7 @@ func (c *Client) ListInfo(uri string) ([]Attrs, error) {
 		if !ok {
 			return nil, c.protocolError("can't parse line: " + line)
 		}
-		attrs[len(attrs)-1][strings.ToLower(before)] = after
+		attrs[len(attrs)-1].add(strings.ToLower(before), after)
 	}
 	return attrs, nil
 }

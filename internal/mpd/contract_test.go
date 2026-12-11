@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,9 +136,42 @@ var contractCases = []contractCase{
 				if got := attrsFiles(attrs); !slices.Equal(got, want) {
 					t.Errorf("Find(Artist, %q) files = %q, want %q", artist, got, want)
 				}
-				// MPD sends one line per value, and Attrs keeps a single one of them
-				if a := attrs[0]["Artist"]; a != "One" && a != "Two" {
-					t.Errorf("Find(Artist, %q) returned Artist = %q", artist, a)
+				// MPD sends one line per value, in the file's order, and Attrs joins them
+				if a := attrs[0]["Artist"]; a != "One; Two" {
+					t.Errorf("Find(Artist, %q) returned Artist = %q, want %q", artist, a, "One; Two")
+				}
+			}
+		},
+	},
+	{
+		name:    "list a directory with lsinfo",
+		fakeGap: "lsinfo serves canned entries, not the library, and rejects the root",
+		run: func(t *testing.T, env contractEnv) {
+			root, err := env.c.ListInfo("")
+			if err != nil {
+				t.Fatalf(`ListInfo("") error = %v`, err)
+			}
+			var dirs []string
+			for _, a := range root {
+				if d, ok := a["directory"]; ok {
+					dirs = append(dirs, d)
+				}
+			}
+			if want := []string{"rock", "world"}; !slices.Equal(dirs, want) {
+				t.Errorf(`ListInfo("") directories = %q, want %q`, dirs, want)
+			}
+
+			// Keys are lowercased, and a tag with several values keeps them all
+			world, err := env.c.ListInfo("world")
+			if err != nil {
+				t.Fatalf(`ListInfo("world") error = %v`, err)
+			}
+			if got, want := attrsFiles(world), contractFiles(func(tr contractTrack) bool { return strings.HasPrefix(tr.file, "world/") }); !slices.Equal(got, want) {
+				t.Fatalf(`ListInfo("world") files = %q, want %q`, got, want)
+			}
+			for _, a := range world {
+				if a["file"] == "world/duet.flac" && a["artist"] != "One; Two" {
+					t.Errorf(`ListInfo("world"): duet's artist = %q, want "One; Two"`, a["artist"])
 				}
 			}
 		},

@@ -16,6 +16,7 @@
 package player
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -341,6 +342,18 @@ func TestLibraryPath_AsFilter(t *testing.T) {
 	if got := p.AsFilter(); len(got) != 4 {
 		t.Errorf("AsFilter() without extras = %q, want 4 items", got)
 	}
+
+	// Shortening the path leaves spare capacity in its array: the extras must not be written there, where a slice of
+	// the longer path still sees them
+	p.SetElements([]LibraryPathElement{NewGenreLibElementVal("Jazz"), NewArtistLibElementVal("Miles"), NewAlbumLibElementVal("Blue")})
+	before := p.Elements()
+	p.SetLength(1)
+	if got, want := p.AsFilter(NewArtistLibElementVal("Coltrane")), []string{"Genre", "Jazz", "Artist", "Coltrane"}; !slices.Equal(got, want) {
+		t.Errorf("AsFilter() after SetLength(1) = %q, want %q", got, want)
+	}
+	if got := before[1].(AttributeHolder).AttributeValue(); got != "Miles" {
+		t.Errorf("AsFilter() overwrote the path's array: element 1 = %q, want Miles", got)
+	}
 }
 
 func TestLibraryPath_MarshalRoundTrip(t *testing.T) {
@@ -405,6 +418,65 @@ func TestLibraryPath_UnmarshalErrorKeepsPath(t *testing.T) {
 	if !reflect.DeepEqual(p.Elements(), orig) {
 		t.Errorf("failed Unmarshal() changed the path to %#v", p.Elements())
 	}
+}
+
+func TestLibraryPath_UnmarshalLegacyFile(t *testing.T) {
+	// Paths saved before the length was added to files have two fields
+	e, err := UnmarshalLibPathElement("file" + pathFieldSeparator + "a.flac" + pathFieldSeparator + "A")
+	if err != nil {
+		t.Fatalf("UnmarshalLibPathElement() error = %v", err)
+	}
+	if want := (&FileLibElement{uri: "a.flac", title: "A"}); !reflect.DeepEqual(e, want) {
+		t.Errorf("UnmarshalLibPathElement() = %#v, want %#v", e, want)
+	}
+	if _, err := UnmarshalLibPathElement("file" + pathFieldSeparator + "a.flac" + pathFieldSeparator + "A" + pathFieldSeparator + "long"); err == nil {
+		t.Error("UnmarshalLibPathElement() with an invalid length succeeded")
+	}
+}
+
+func FuzzLibraryPathMarshal(f *testing.F) {
+	f.Add("Rock/Band", "Song", 125.5)
+	f.Add("a"+pathFieldSeparator+"b", "c"+pathElementSeparator+"d", 0.0)
+	f.Add(pathEscape+"1", pathEscape, -1.0)
+	f.Fuzz(func(t *testing.T, s1, s2 string, length float64) {
+		if math.IsNaN(length) {
+			t.Skip("NaN never equals itself")
+		}
+		// Every element made of any values must survive a round trip, alone and in a path
+		elements := []LibraryPathElement{
+			NewFilesystemLibElement(),
+			&DirLibElement{uri: s1},
+			&FileLibElement{uri: s1, title: s2, length: length},
+			NewPlaylistsLibElement(),
+			NewPlaylistLibElementName(s2),
+			NewGenresLibElement(),
+			NewGenreLibElementVal(s1),
+			NewArtistsLibElement(),
+			NewArtistLibElementVal(s2),
+			NewAlbumsLibElement(),
+			NewAlbumLibElementVal(s1),
+			NewTrackLibElementVal(s2),
+		}
+		for _, e := range elements {
+			data := MarshalLibPathElement(e)
+			got, err := UnmarshalLibPathElement(data)
+			if err != nil {
+				t.Fatalf("UnmarshalLibPathElement(%q) error = %v", data, err)
+			}
+			if !reflect.DeepEqual(got, e) {
+				t.Fatalf("round trip of %#v = %#v", e, got)
+			}
+		}
+		src, _ := newCountingPath()
+		src.SetElements(elements)
+		dst, _ := newCountingPath()
+		if err := dst.Unmarshal(src.Marshal()); err != nil {
+			t.Fatalf("Unmarshal(%q) error = %v", src.Marshal(), err)
+		}
+		if !reflect.DeepEqual(dst.Elements(), elements) {
+			t.Fatalf("path round trip = %#v, want %#v", dst.Elements(), elements)
+		}
+	})
 }
 
 func FuzzLibraryPathUnmarshal(f *testing.F) {

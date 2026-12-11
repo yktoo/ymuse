@@ -18,6 +18,8 @@ package player
 import (
 	"fmt"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gotk3/gotk3/glib"
@@ -171,8 +173,9 @@ func (p *LibraryPath) Append(e LibraryPathElement) {
 
 // AsFilter converts the path (with optional additions) into a slice of arguments for MPD's filter function
 func (p *LibraryPath) AsFilter(extraElements ...LibraryPathElement) (result []string) {
-	// Iterate all elements, including extras
-	for _, e := range append(p.elements, extraElements...) {
+	// Iterate all elements, including extras. Concat copies, as appending to p.elements could write the extras into the
+	// spare capacity of the path's array
+	for _, e := range slices.Concat(p.elements, extraElements) {
 		// Select only those associated with attributes
 		if ah, oka := e.(AttributeHolder); oka {
 			// For each element, add two elements to the slice: the name and the value
@@ -398,11 +401,11 @@ func (e *DirLibElement) Prefix() string {
 }
 
 func (e *DirLibElement) Marshal() string {
-	return e.uri
+	return joinPathFields(e.uri)
 }
 
 func (e *DirLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal DirLibElement: want 1 field, got %d", len(fields))
 	}
@@ -449,16 +452,25 @@ func (e *FileLibElement) Prefix() string {
 }
 
 func (e *FileLibElement) Marshal() string {
-	return e.uri + pathFieldSeparator + e.title
+	return joinPathFields(e.uri, e.title, strconv.FormatFloat(e.length, 'g', -1, 64))
 }
 
 func (e *FileLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
-	if len(fields) != 2 {
-		return fmt.Errorf("failed to unmarshal FileLibElement: want 2 fields, got %d", len(fields))
+	// The length was added later: it may be missing
+	fields := splitPathFields(data)
+	if len(fields) != 2 && len(fields) != 3 {
+		return fmt.Errorf("failed to unmarshal FileLibElement: want 2 or 3 fields, got %d", len(fields))
 	}
 	e.uri = fields[0]
 	e.title = fields[1]
+	e.length = 0
+	if len(fields) == 3 {
+		length, err := strconv.ParseFloat(fields[2], 64)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal FileLibElement: invalid length: %w", err)
+		}
+		e.length = length
+	}
 	return nil
 }
 
@@ -552,11 +564,11 @@ func (e *PlaylistLibElement) Prefix() string {
 }
 
 func (e *PlaylistLibElement) Marshal() string {
-	return e.name
+	return joinPathFields(e.name)
 }
 
 func (e *PlaylistLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal PlaylistLibElement: want 1 fields, got %d", len(fields))
 	}
@@ -654,11 +666,11 @@ func (e *GenreLibElement) Prefix() string {
 }
 
 func (e *GenreLibElement) Marshal() string {
-	return e.attrValue
+	return joinPathFields(e.attrValue)
 }
 
 func (e *GenreLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal GenreLibElement: want 1 field, got %d", len(fields))
 	}
@@ -760,11 +772,11 @@ func (e *ArtistLibElement) Prefix() string {
 }
 
 func (e *ArtistLibElement) Marshal() string {
-	return e.attrValue
+	return joinPathFields(e.attrValue)
 }
 
 func (e *ArtistLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal ArtistLibElement: want 1 field, got %d", len(fields))
 	}
@@ -866,11 +878,11 @@ func (e *AlbumLibElement) Prefix() string {
 }
 
 func (e *AlbumLibElement) Marshal() string {
-	return e.attrValue
+	return joinPathFields(e.attrValue)
 }
 
 func (e *AlbumLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal AlbumLibElement: want 1 field, got %d", len(fields))
 	}
@@ -926,14 +938,41 @@ func (e *TrackLibElement) Prefix() string {
 }
 
 func (e *TrackLibElement) Marshal() string {
-	return e.attrValue
+	return joinPathFields(e.attrValue)
 }
 
 func (e *TrackLibElement) Unmarshal(data string) error {
-	fields := strings.Split(data, pathFieldSeparator)
+	fields := splitPathFields(data)
 	if len(fields) != 1 {
 		return fmt.Errorf("failed to unmarshal TrackLibElement: want 1 field, got %d", len(fields))
 	}
 	e.attrValue = fields[0]
 	return nil
+}
+
+// pathEscape starts an escape sequence in a marshalled path field, so that a value may contain the separators: they're
+// legal in file names. Paths saved before escaping was introduced contain no escapes, and decode unchanged
+const pathEscape = "\u0003"
+
+var (
+	pathFieldEscaper   = strings.NewReplacer(pathEscape, pathEscape+"0", pathFieldSeparator, pathEscape+"1", pathElementSeparator, pathEscape+"2")
+	pathFieldUnescaper = strings.NewReplacer(pathEscape+"0", pathEscape, pathEscape+"1", pathFieldSeparator, pathEscape+"2", pathElementSeparator)
+)
+
+// joinPathFields escapes the given fields of a path element and joins them with the field separator
+func joinPathFields(fields ...string) string {
+	escaped := make([]string, len(fields))
+	for i, f := range fields {
+		escaped[i] = pathFieldEscaper.Replace(f)
+	}
+	return strings.Join(escaped, pathFieldSeparator)
+}
+
+// splitPathFields splits a marshalled path element into its fields and unescapes them
+func splitPathFields(data string) []string {
+	fields := strings.Split(data, pathFieldSeparator)
+	for i, f := range fields {
+		fields[i] = pathFieldUnescaper.Replace(f)
+	}
+	return fields
 }

@@ -674,3 +674,57 @@ func TestFind(t *testing.T) {
 		t.Error("Find() with an incomplete filter succeeded")
 	}
 }
+
+func TestAttrs_RepeatedKeys(t *testing.T) {
+	t.Parallel()
+	// A tag MPD sends several times keeps all its values, in order, whichever way the response is read
+	cli, _ := newClient(t, mpdtest.Library(
+		mpdtest.Song{File: "duet.flac", Tags: []mpdtest.Tag{
+			{Name: "Artist", Value: "One"}, {Name: "Title", Value: "Duet"}, {Name: "Artist", Value: "Two"}, {Name: "Artist", Value: "Three"},
+		}},
+		mpdtest.Song{File: "solo.flac", Tags: []mpdtest.Tag{{Name: "Artist", Value: "Solo"}}},
+	))
+	defer teardown(cli, t)
+	const want = "One; Two; Three"
+	check := func(what string, attrs Attrs, key string) {
+		t.Helper()
+		if got := attrs[key]; got != want {
+			t.Errorf("%s: %s = %q, want %q", what, key, got, want)
+		}
+	}
+
+	// A list of entries
+	songs, err := cli.Find("file", "duet.flac")
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("Find() = %v, %v, want one song", songs, err)
+	}
+	check("Find()", songs[0], "Artist")
+	if songs[0]["Title"] != "Duet" {
+		t.Errorf("Find(): Title = %q, want Duet", songs[0]["Title"])
+	}
+
+	// ListInfo is checked against a real MPD only, by the contract tests: the fake's lsinfo doesn't serve the library
+
+	// A single set of attributes, also in a command list
+	if err := cli.Add("duet.flac"); err != nil {
+		t.Fatalf("Add() failed: %v", err)
+	}
+	if err := cli.Play(0); err != nil {
+		t.Fatalf("Play() failed: %v", err)
+	}
+	song, err := cli.CurrentSong()
+	if err != nil {
+		t.Fatalf("CurrentSong() failed: %v", err)
+	}
+	check("CurrentSong()", song, "Artist")
+	cmdl := cli.BeginCommandList()
+	promised := cmdl.CurrentSong()
+	if err := cmdl.End(); err != nil {
+		t.Fatalf("command list failed: %v", err)
+	}
+	song, err = promised.Value()
+	if err != nil {
+		t.Fatalf("CurrentSong() in a command list failed: %v", err)
+	}
+	check("CurrentSong() in a command list", song, "Artist")
+}
