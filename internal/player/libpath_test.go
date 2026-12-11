@@ -436,3 +436,26 @@ func FuzzLibraryPathUnmarshal(f *testing.F) {
 		}
 	})
 }
+
+func TestLibrarySearchFilter(t *testing.T) {
+	tests := []struct {
+		name, attr, pattern, want string
+	}{
+		{"plain", "any", "beatles", `(any contains "beatles")`},
+		{"empty", "any", "", `(any contains "")`},
+		{"double quote", "title", `say "hi"`, `(title contains "say \"hi\"")`},
+		{"backslash", "file", `AC\DC`, `(file contains "AC\\DC")`},
+		{"trailing backslash", "any", `a\`, `(any contains "a\\")`},
+		{"backslash before quote", "any", `\"`, `(any contains "\\\"")`},
+		{"single quote", "artist", "Guns N' Roses", `(artist contains "Guns N' Roses")`},
+		{"parentheses", "album", "Live (1977)", `(album contains "Live (1977)")`},
+		{"unicode", "artist", "Мумий Тролль ♫", `(artist contains "Мумий Тролль ♫")`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := librarySearchFilter(tt.attr, tt.pattern); got != tt.want {
+				t.Errorf("librarySearchFilter(%q, %q) = %q, want %q", tt.attr, tt.pattern, got, tt.want)
+			}
+		})
+	}
+}

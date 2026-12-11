@@ -145,6 +145,14 @@ func AttrsToElements(attrs []mpd.Attrs, uriPrefix string) []LibraryPathElement {
 // LibraryPath
 //----------------------------------------------------------------------------------------------------------------------
 
+// librarySearchFilter returns an MPD filter expression matching tracks whose attrName attribute contains pattern. The
+// pattern is escaped for use inside a quoted filter value: MPD reads a backslash as escaping the next character, so a
+// literal backslash or double quote must be preceded by a backslash
+func librarySearchFilter(attrName, pattern string) string {
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(pattern)
+	return fmt.Sprintf(`(%s contains "%s")`, attrName, escaped)
+}
+
 // LibraryPath holds a series of LibraryPathElement's
 type LibraryPath struct {
 	elements  []LibraryPathElement // Internal list of elements

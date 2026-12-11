@@ -1973,7 +1973,7 @@ func (w *MainWindow) updateLibrary() {
 		// Run search
 		var attrs []mpd.Attrs
 		w.connector.IfConnected(func(client *mpd.Client) {
-			attrs, err = client.Search(fmt.Sprintf("(%s contains \"%s\")", attrName, pattern))
+			attrs, err = client.Search(librarySearchFilter(attrName, pattern))
 		})
 		if errCheck(err, "updateLibrary(): Search() failed") {
 			return
