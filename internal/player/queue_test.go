@@ -164,7 +164,7 @@ func TestQueueRowVisible(t *testing.T) {
 		config.MTAttrTrack:  "So What",
 		config.MTAttrYear:   "1959",
 	}
-	value := func(id int) string { return row[id] }
+	text := queueSearchText(row)
 
 	tests := []struct {
 		name      string
@@ -182,20 +182,26 @@ func TestQueueRowVisible(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := queueRowVisible(tt.searching, tt.substr, value); got != tt.want {
+			if got := queueRowVisible(tt.searching, tt.substr, text); got != tt.want {
 				t.Errorf("queueRowVisible(%v, %q) = %v, want %v", tt.searching, tt.substr, got, tt.want)
 			}
 		})
 	}
 
 	// The match is case-insensitive on the row side; the pattern is expected in lowercase
-	if !queueRowVisible(true, "davis", func(int) string { return "MILES DAVIS" }) {
+	if !queueRowVisible(true, "davis", queueSearchText(map[int]string{config.MTAttrArtist: "MILES DAVIS"})) {
 		t.Error("queueRowVisible() is case-sensitive")
 	}
 
 	// Rows without any values never match a pattern
-	if queueRowVisible(true, "x", func(int) string { return "" }) {
+	if queueRowVisible(true, "x", queueSearchText(nil)) {
 		t.Error("queueRowVisible() matched an empty row")
+	}
+
+	// A pattern doesn't match across two values, whichever comes first
+	two := queueSearchText(map[int]string{config.MTAttrArtist: "ab", config.MTAttrYear: "cd"})
+	if queueRowVisible(true, "bc", two) || queueRowVisible(true, "da", two) {
+		t.Error("queueRowVisible() matched across two values")
 	}
 }
 

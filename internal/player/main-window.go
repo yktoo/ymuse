@@ -168,6 +168,8 @@ type MainWindow struct {
 	currentQueueSize  int               // Number of items in the play queue
 	currentQueueIndex int               // Queue's track index (last) marked as current
 	queueFilterShown  bool              // Whether QueueTreeView shows QueueTreeModelFilter rather than QueueListStore
+	queueSearchText   []string          // Search text of each QueueListStore row, see queueSearchText()
+	queueRowShown     []bool            // Value of each QueueListStore row's QueueColumnVisible
 	queueReorderSig   glib.SignalHandle // QueueListStore's row-changed handler, connected only while dragging a row
 
 	libPath                *LibraryPath // Current library path
@@ -1513,7 +1515,12 @@ func (w *MainWindow) queueDelete() {
 
 // queueFilter applies the currently entered filter substring to the queue. When the search bar is hidden, it hides all
 // rows from QueueTreeModelFilter, which is then unused: a filter with no visible rows costs next to nothing on every
-// change in the list store
+// change in the list store.
+//
+// Rows are matched against queueSearchText rather than the store's values, and only rows whose visibility changes are
+// updated: reading a value from the store allocates a GValue, and every update makes the filter and the tree view
+// process the row, which on a large queue made each keystroke lag. queueSearchText follows the store's row order, as
+// only updateQueue() fills the store; dragging a row reorders the store too, but then MPD's change reloads the queue
 func (w *MainWindow) queueFilter() {
 	searching := w.QueueSearchBar.GetSearchMode()
 
@@ -1522,28 +1529,22 @@ func (w *MainWindow) queueFilter() {
 
 	// Iterate all rows in the list store
 	count := 0
-	w.QueueListStore.ForEach(func(model *gtk.TreeModel, path *gtk.TreePath, iter *gtk.TreeIter) bool {
-		visible := queueRowVisible(searching, substr, func(attrID int) string {
-			v, err := model.GetValue(iter, attrID)
-			if errCheck(err, "queueFilter(): QueueListStore.GetValue() failed") {
-				return ""
-			}
-			// Convert the value into a string (ignore any error caused by a missing value as we don't store them)
-			s, _ := v.GetString()
-			return s
-		})
-
-		// Modify the row's visibility
-		if err := w.QueueListStore.SetValue(iter, config.QueueColumnVisible, visible); errCheck(err, "queueFilter(): QueueListStore.SetValue() failed") {
-			return true
-		}
+	iter, ok := w.QueueListStore.GetIterFirst()
+	for i := 0; ok && i < len(w.queueSearchText); i++ {
+		visible := queueRowVisible(searching, substr, w.queueSearchText[i])
 		if visible {
 			count++
 		}
 
-		// Proceed to the next row
-		return false
-	})
+		// Update the row's visibility if it's changed
+		if visible != w.queueRowShown[i] {
+			if err := w.QueueListStore.SetValue(iter, config.QueueColumnVisible, visible); errCheck(err, "queueFilter(): QueueListStore.SetValue() failed") {
+				break
+			}
+			w.queueRowShown[i] = visible
+		}
+		ok = w.QueueListStore.IterNext(iter)
+	}
 	w.QueueFilterLabel.SetText(fmt.Sprintf(glib.Local("%d track(s) displayed"), count))
 }
 
@@ -2420,6 +2421,7 @@ func (w *MainWindow) updateQueue() {
 
 	// Clear the queue list store, bottom-up
 	util.ClearListStore(w.QueueListStore)
+	w.queueSearchText, w.queueRowShown = nil, nil
 	w.currentQueueIndex = -1
 	w.currentQueueSize = 0
 
@@ -2437,7 +2439,8 @@ func (w *MainWindow) updateQueue() {
 	totalSecs := 0.0
 	for _, a := range attrs {
 		rowData := make(map[int]any)
-		for id, value := range queueRowValues(a) {
+		values := queueRowValues(a)
+		for id, value := range values {
 			rowData[id] = value
 		}
 
@@ -2457,9 +2460,13 @@ func (w *MainWindow) updateQueue() {
 		}
 
 		// Add a row to the list store
-		errCheck(
+		if errCheck(
 			w.QueueListStore.InsertWithValues(nil, -1, rowIndices, rowValues),
-			"QueueListStore.InsertWithValues() failed")
+			"QueueListStore.InsertWithValues() failed") {
+			continue
+		}
+		w.queueSearchText = append(w.queueSearchText, queueSearchText(values))
+		w.queueRowShown = append(w.queueRowShown, false)
 
 		// Accumulate counters
 		totalSecs += util.ParseFloatDef(a["duration"], 0)

@@ -95,20 +95,26 @@ func queueSummary(count int, totalSecs float64) string {
 }
 
 // queueRowVisible returns whether a queue row is shown in the search results. substr is the lowercase search
-// pattern, value returns the row's value for the given attribute ID
-func queueRowVisible(searching bool, substr string, value func(attrID int) string) bool {
+// pattern, text the row's search text made by queueSearchText()
+func queueRowVisible(searching bool, substr, text string) bool {
 	// Hide all rows unless searching, and show all of them if searching with no search pattern given
 	if !searching || substr == "" {
 		return searching
 	}
+	return strings.Contains(text, substr)
+}
 
-	// Scan all known columns in the row for a case-insensitive match
+// queueSearchText returns the text a queue row is searched in, given its values by attribute ID: the lowercase values
+// separated by NULs, which a search pattern can't contain, so that a pattern never matches across two values
+func queueSearchText(values map[int]string) string {
+	var sb strings.Builder
 	for _, id := range config.MpdTrackAttributeIds {
-		if s := value(id); s != "" && strings.Contains(strings.ToLower(s), substr) {
-			return true
+		if v := values[id]; v != "" {
+			sb.WriteString(strings.ToLower(v))
+			sb.WriteByte(0)
 		}
 	}
-	return false
+	return sb.String()
 }
 
 // sortQueueTracks sorts the tracks in place by the given attribute, keeping the order of equal ones. Numeric attributes
