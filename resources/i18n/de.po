@@ -324,6 +324,9 @@ msgstr "Genreinformationen abrufen fehlgeschlagen"
 msgid "Failed to load UI widgets"
 msgstr "UI widgets laden fehlgeschlagen"
 
+msgid "Failed to open the Shortcuts Window"
+msgstr "Öffnen des Fensters mit Tastaturkürzeln fehlgeschlagen"
+
 msgid "Failed to play the selected track"
 msgstr "Abspielen von gewähltem Stück fehlgeschlagen"
 

@@ -326,6 +326,9 @@ msgstr "Het is niet gelukt om genre gegevens op te halen"
 msgid "Failed to load UI widgets"
 msgstr "Het is niet gelukt om UI-widgets te laden"
 
+msgid "Failed to open the Shortcuts Window"
+msgstr "Het is niet gelukt om het venster met sneltoetsen te openen"
+
 msgid "Failed to play the selected track"
 msgstr "Het is niet gelukt om de geselecteerde track af te spelen"
 

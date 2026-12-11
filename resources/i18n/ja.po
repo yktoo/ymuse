@@ -279,6 +279,9 @@ msgstr "プレイリストの削除に失敗しました"
 msgid "Failed to delete tracks from the queue"
 msgstr "キューからトラックを削除できませんでした"
 
+msgid "Failed to open the Shortcuts Window"
+msgstr "ショートカットウィンドウを開けませんでした"
+
 msgid "Failed to play the selected track"
 msgstr "選択したトラックを再生できませんでした"
 

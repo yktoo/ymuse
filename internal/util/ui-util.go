@@ -33,7 +33,7 @@ func ClearChildren(container gtk.Container) {
 // ClearListStore removes all rows from the list store, last to first. Use it instead of ListStore.Clear() on a store
 // that has a GtkTreeModelFilter on top: Clear() deletes from the first row, and after each deletion the filter
 // renumbers every row that follows it, which makes clearing take quadratic time (n²/2 updates). This implementation, on
-// the contrary, takes linear time
+// the contrary, takes O(n log n) time
 func ClearListStore(store *gtk.ListStore) {
 	var iter gtk.TreeIter
 	for n := store.IterNChildren(nil); n > 0 && store.IterNthChild(&iter, nil, n-1); n-- {

@@ -330,6 +330,9 @@ msgstr "Не удалось получить информацию о жанре"
 msgid "Failed to load UI widgets"
 msgstr "Не удалось загрузить виджеты графического интерфейса"
 
+msgid "Failed to open the Shortcuts Window"
+msgstr "Не удалось открыть окно горячих клавиш"
+
 msgid "Failed to play the selected track"
 msgstr "Не удалось воспроизвести выделенный трек"
 

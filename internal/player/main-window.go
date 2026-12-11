@@ -981,9 +981,9 @@ func (w *MainWindow) focusMainList() {
 	}
 }
 
-// getQueueHasSelection returns whether there's any selected rows in the queue
+// getQueueSelectedCount returns the number of selected rows in the queue
 func (w *MainWindow) getQueueSelectedCount() int {
-	if sel, err := w.QueueTreeView.GetSelection(); !errCheck(err, "getQueueHasSelection(): QueueTreeView.GetSelection() failed") {
+	if sel, err := w.QueueTreeView.GetSelection(); !errCheck(err, "getQueueSelectedCount(): QueueTreeView.GetSelection() failed") {
 		return sel.CountSelectedRows()
 	}
 	return 0
@@ -1955,7 +1955,7 @@ func (w *MainWindow) showShortcuts() {
 	}
 
 	// Check for errors
-	if w.errCheckDialog(err, "Failed to open the Shortcuts Window") {
+	if w.errCheckDialog(err, glib.Local("Failed to open the Shortcuts Window")) {
 		return
 	}
 
@@ -2570,7 +2570,7 @@ func (w *MainWindow) updateQueue() {
 		// Add a row to the list store
 		errCheck(
 			w.QueueListStore.InsertWithValues(nil, -1, rowIndices, rowValues),
-			"QueueListStore.SetCols() failed")
+			"QueueListStore.InsertWithValues() failed")
 
 		// Accumulate counters
 		totalSecs += util.ParseFloatDef(a["duration"], 0)
@@ -2719,7 +2719,7 @@ func (w *MainWindow) updateQueueNowPlaying() {
 	if w.currentQueueIndex >= 0 {
 		// Obtain a path in the unfiltered list
 		treePath, err := gtk.TreePathNewFromIndicesv([]int{w.currentQueueIndex})
-		if errCheck(err, "updateQueueNowPlaying(): TreePathNewFromString() failed") {
+		if errCheck(err, "updateQueueNowPlaying(): TreePathNewFromIndicesv() failed") {
 			return
 		}
 

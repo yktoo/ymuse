@@ -312,6 +312,9 @@ msgstr ""
 msgid "Failed to load UI widgets"
 msgstr ""
 
+msgid "Failed to open the Shortcuts Window"
+msgstr ""
+
 msgid "Failed to play the selected track"
 msgstr ""
 
