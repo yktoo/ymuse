@@ -42,6 +42,7 @@ type session struct {
 	address         string          // MPD address
 	password        string          // MPD password
 	stayConnected   bool            // Whether a connection is supposed to be kept alive
+	authFailed      bool            // Whether MPD has rejected the password or refused access: retrying can't help
 	connectTimeout  time.Duration   // Copy of Connector.connectTimeout
 	silenceTimeout  time.Duration   // Copy of Connector.silenceTimeout
 	watcherRetry    time.Duration   // Copy of Connector.watcherRetry
@@ -86,6 +87,14 @@ func (s *session) withConnectTimeout[T any](fn func(ctx context.Context) (T, err
 	return v, err
 }
 
+// connState is what a status change notification reports: whether MPD is connected or being connected to, and the
+// error in the MPD status, if any
+type connState struct {
+	connected  bool
+	connecting bool
+	err        string
+}
+
 // Connector encapsulates functionality for connecting to MPD and watch for its changes
 type Connector struct {
 	mpdClient           *mpd.Client // MPD client instance
@@ -112,6 +121,9 @@ type Connector struct {
 	// Watcher retry delays for the next Start()
 	watcherRetry    time.Duration
 	watcherMaxRetry time.Duration
+
+	notified      connState  // Connection state last reported to onStatusChange
+	notifiedMutex sync.Mutex // Guards notified, and serialises status change notifications
 
 	onStatusChange    func()                 // Callback for connection status change notifications
 	onHeartbeat       func()                 // Callback for periodic message notifications
@@ -201,7 +213,10 @@ func (c *Connector) Stop() {
 	// Reset the status
 	c.resetStatus()
 
-	// Notify the callback
+	// Notify the callback, which reports the final state even if it's unchanged
+	c.notifiedMutex.Lock()
+	c.notified = connState{}
+	c.notifiedMutex.Unlock()
 	c.onStatusChange()
 }
 
@@ -293,6 +308,21 @@ func (c *Connector) setStatus(s *session, attrs mpd.Attrs) {
 	}
 }
 
+// notifyStatusChange calls onStatusChange if the connection state has changed since the last call, unless session s
+// has been stopped. Without that check, failing reconnection attempts would make the UI redraw everything each second
+func (c *Connector) notifyStatusChange(s *session) {
+	s.notify(func() {
+		c.notifiedMutex.Lock()
+		defer c.notifiedMutex.Unlock()
+		connected, connecting := c.ConnectStatus()
+		state := connState{connected, connecting, c.Status()["error"]}
+		if state != c.notified {
+			c.notified = state
+			c.onStatusChange()
+		}
+	})
+}
+
 // startConnecting signals the connector to initiate connection process
 func (c *Connector) startConnecting(s *session) {
 	sendAsync(s.ctx, s.chConnect, true)
@@ -322,7 +352,7 @@ func (c *Connector) connect(s *session) {
 		// Heartbeat tick: check the connection, and re-attempt connecting if needed, but not more frequently than
 		// once in a heartbeat
 		case <-heartbeatTicker.C:
-			if !c.checkConnection(s) && s.stayConnected {
+			if !c.checkConnection(s) && s.stayConnected && !s.authFailed {
 				c.startConnecting(s)
 			}
 			s.notify(c.onHeartbeat)
@@ -377,7 +407,7 @@ func (c *Connector) tryConnect(s *session) {
 	c.mpdClientMutex.Lock()
 	c.mpdClientConnecting = true
 	c.mpdClientMutex.Unlock()
-	s.notify(c.onStatusChange)
+	c.notifyStatusChange(s)
 
 	// Try to connect
 	log.Debugf("Connecting to MPD (network=%v, address=%v)", s.network, s.address)
@@ -392,17 +422,18 @@ func (c *Connector) tryConnect(s *session) {
 	}
 
 	if errCheck(err, "Failed to connect to MPD") {
-		// Unless connecting is retried on the next heartbeat, it's over
-		connectFailed := !s.stayConnected
-		if connectFailed {
+		// Unless connecting is retried on the next heartbeat, it's over. Retrying is pointless if MPD has rejected the
+		// password or refused access, until the user changes the settings, which starts a new session
+		if isAuthError(err) {
+			s.authFailed = true
+		}
+		if !s.stayConnected || s.authFailed {
 			c.mpdClientMutex.Lock()
 			c.mpdClientConnecting = false
 			c.mpdClientMutex.Unlock()
 		}
 		c.setStatus(s, mpd.Attrs{"error": err.Error()})
-		if connectFailed {
-			s.notify(c.onStatusChange)
-		}
+		c.notifyStatusChange(s)
 		return
 	}
 
@@ -425,7 +456,7 @@ func (c *Connector) tryConnect(s *session) {
 	// Start the watcher, and report the new status
 	s.syncWatcher()
 	c.setStatus(s, status)
-	s.notify(c.onStatusChange)
+	c.notifyStatusChange(s)
 }
 
 // checkConnection validates the connection to MPD, if any, by requesting MPD status, and drops the connection if it's
@@ -443,8 +474,14 @@ func (c *Connector) checkConnection(s *session) bool {
 		}
 	})
 
+	// Without a connection, keep the status: it holds the error of the last connection attempt, if any. Clearing it
+	// would make the error blink once a second while reconnecting
+	if !wasConnected {
+		return false
+	}
+
 	// Connection lost
-	if wasConnected && !connected {
+	if !connected {
 		log.Warning("Connection to MPD lost")
 
 		// Remove client connection, unless the connector has been stopped meanwhile (and maybe restarted)
@@ -474,21 +511,10 @@ func (c *Connector) checkConnection(s *session) bool {
 
 	// Store the (updated) status, and notify the callback if the connection is lost
 	c.setStatus(s, status)
-	if wasConnected != connected {
-		s.notify(c.onStatusChange)
+	if !connected {
+		c.notifyStatusChange(s)
 	}
 	return connected
-}
-
-// closeWatcher closes the given MPD watcher. This never blocks on MPD
-func closeWatcher(w *mpd.Watcher) {
-	errCheck(w.Close(), "mpdWatcher.Close() failed")
-}
-
-// isPermissionError returns whether err is MPD refusing a command for lack of permission
-func isPermissionError(err error) bool {
-	var mpdErr mpd.Error
-	return errors.As(err, &mpdErr) && mpdErr.Code == mpd.ErrorPermission
 }
 
 // watch starts watching MPD subsystem changes, until the session is stopped
@@ -544,7 +570,7 @@ func (c *Connector) watch(s *session) {
 			refused = true
 			if c.setWatcherError(gen, err) {
 				c.setStatus(s, maps.Clone(c.Status()))
-				s.notify(c.onStatusChange)
+				c.notifyStatusChange(s)
 			}
 			return
 		}
@@ -614,20 +640,13 @@ func (c *Connector) watch(s *session) {
 			}
 			mpdWatcherWorked = true
 
-			// Provide an empty map as fallback
-			status := mpd.Attrs{}
-
-			// Request player status if there's a connection
+			// Update the MPD status if there's a connection. If the request fails, keep the last known status rather
+			// than leave the UI without any until the next heartbeat, which also notices if the connection is lost
 			c.IfConnected(func(client *mpd.Client) {
-				st, err := client.Status()
-				if errCheck(err, "watch(): Status() failed") {
-					return
+				if status, err := client.Status(); !errCheck(err, "watch(): Status() failed") {
+					c.setStatus(s, status)
 				}
-				status = st
 			})
-
-			// Update the MPD's status
-			c.setStatus(s, status)
 
 			// Notify the callback
 			s.notify(func() { c.onSubsystemChange(subsystem) })
@@ -643,4 +662,22 @@ func (c *Connector) watch(s *session) {
 			return
 		}
 	}
+}
+
+// closeWatcher closes the given MPD watcher. This never blocks on MPD
+func closeWatcher(w *mpd.Watcher) {
+	errCheck(w.Close(), "mpdWatcher.Close() failed")
+}
+
+// isAuthError returns whether err is MPD rejecting the password, or refusing a command for lack of permission, which
+// happens without a password when one is required
+func isAuthError(err error) bool {
+	var mpdErr mpd.Error
+	return errors.As(err, &mpdErr) && (mpdErr.Code == mpd.ErrorPassword || mpdErr.Code == mpd.ErrorPermission)
+}
+
+// isPermissionError returns whether err is MPD refusing a command for lack of permission
+func isPermissionError(err error) bool {
+	var mpdErr mpd.Error
+	return errors.As(err, &mpdErr) && mpdErr.Code == mpd.ErrorPermission
 }

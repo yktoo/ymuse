@@ -398,3 +398,121 @@ func TestConnector_WatcherBackoff(t *testing.T) {
 		t.Error("not connected")
 	}
 }
+
+func TestConnector_OutageNotifiesOnlyOnChange(t *testing.T) {
+	// While MPD is down and the connector retries each second, the state stays the same: it must be reported once,
+	// not on every attempt, as each notification makes the UI redraw everything
+	f := mpdtest.New(t)
+	var statusChanges atomic.Int32
+	c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+
+	f.Kill()
+	waitFor(t, 3*time.Second, "connection loss", func() bool { connected, _ := c.ConnectStatus(); return !connected })
+
+	// Let the first reconnection attempt fail, then count the notifications over the next attempts
+	time.Sleep(1500 * time.Millisecond)
+	if _, connecting := c.ConnectStatus(); !connecting {
+		t.Fatal("not reconnecting")
+	}
+	before := statusChanges.Load()
+	time.Sleep(2500 * time.Millisecond)
+	if n := statusChanges.Load() - before; n > 0 {
+		t.Errorf("got %d status changes over 2.5s of failing reconnection attempts, want none", n)
+	}
+
+	// Coming back is a change
+	f.Restart(t)
+	waitFor(t, 5*time.Second, "reconnection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+	waitFor(t, time.Second, "status change", func() bool { return statusChanges.Load() > before })
+}
+
+func TestConnector_AuthFailureStopsRetrying(t *testing.T) {
+	for _, tt := range []struct {
+		name, password, wantErr string
+	}{
+		{"wrong password", "wrong", "incorrect password"},
+		{"missing password", "", "permission"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := mpdtest.New(t, mpdtest.Password("secret"))
+			var statusChanges atomic.Int32
+			c := NewConnector(func() { statusChanges.Add(1) }, func() {}, func(string) {})
+			c.Start("tcp", f.Addr(), tt.password, true)
+			defer c.Stop()
+
+			// The connector reports the error and gives up, even though it's supposed to stay connected
+			waitFor(t, 3*time.Second, "connection error", func() bool {
+				_, connecting := c.ConnectStatus()
+				return !connecting && strings.Contains(c.Status()["error"], tt.wantErr)
+			})
+			accepts, changes := f.Accepts(), statusChanges.Load()
+			time.Sleep(2500 * time.Millisecond)
+			if n := f.Accepts() - accepts; n > 0 {
+				t.Errorf("connector retried %d times after MPD refused access, want none", n)
+			}
+			if n := statusChanges.Load() - changes; n > 0 {
+				t.Errorf("got %d status changes after giving up, want none", n)
+			}
+			if connected, connecting := c.ConnectStatus(); connected || connecting {
+				t.Errorf("ConnectStatus() = %v, %v, want false, false", connected, connecting)
+			}
+
+			// Correcting the password starts a new session, which connects
+			c.Stop()
+			c.Start("tcp", f.Addr(), "secret", true)
+			waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+		})
+	}
+}
+
+func TestConnector_StatusKeptWhenEventStatusFails(t *testing.T) {
+	// If requesting the status after a change fails, the subsystem callback must still see the last known status (or
+	// the connection error), not an empty one
+	f := mpdtest.New(t)
+	var c *Connector
+	var mu sync.Mutex
+	var seen []mpd.Attrs
+	c = NewConnector(func() {}, func() {}, func(string) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, c.Status())
+	})
+	c.silenceTimeout = 200 * time.Millisecond
+	c.Start("tcp", f.Addr(), "", false)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "connection", func() bool { connected, _ := c.ConnectStatus(); return connected })
+	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+
+	// The event still reaches the watcher, as idle responses aren't stalled, but the status request then times out
+	f.Stall()
+	defer f.Unstall()
+	f.Notify("player")
+	waitFor(t, 3*time.Second, "subsystem change", func() bool { mu.Lock(); defer mu.Unlock(); return len(seen) > 0 })
+	mu.Lock()
+	defer mu.Unlock()
+	if st := seen[0]; st["state"] == "" && st["error"] == "" {
+		t.Errorf("Status() in the subsystem callback = %v, want the last known state or an error", st)
+	}
+}
+
+func TestConnector_ForwardsSubsystems(t *testing.T) {
+	// Every subsystem MPD reports reaches the callback, including output, which refreshes the outputs dialog
+	f := mpdtest.New(t)
+	rec := &subsystemRecorder{}
+	c := NewConnector(func() {}, func() {}, rec.record)
+	c.Start("tcp", f.Addr(), "", true)
+	defer c.Stop()
+	waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+
+	for _, subsystem := range []string{"output", "stored_playlist", "database", "options", "mixer"} {
+		f.Notify(subsystem)
+		waitFor(t, 3*time.Second, subsystem+" change", func() bool { return rec.count() > 0 })
+		if got := rec.take(); len(got) != 1 || got[0] != subsystem {
+			t.Errorf("subsystem changes = %q, want [%s]", got, subsystem)
+		}
+		waitFor(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
+	}
+}
