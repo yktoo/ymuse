@@ -5,7 +5,9 @@
     <project_license>Apache-2.0</project_license>
     <name>Ymuse</name>
     <summary>Easy, functional, and snappy GTK client for Music Player Daemon</summary>
-    <developer_name>Dmitry Kann</developer_name>
+    <developer id="com.yktoo">
+        <name>Dmitry Kann</name>
+    </developer>
     <content_rating type="oars-1.1"/>
     <icon type="remote">https://raw.githubusercontent.com/yktoo/ymuse/master/resources/icons/hicolor/scalable/apps/com.yktoo.ymuse.svg</icon>
 
@@ -55,6 +57,25 @@
     </keywords>
 
     <releases>
+        <release date="2026-12-11" version="0.23">
+            <description>
+                <p>Changelog:</p>
+                <ul>
+                    <li>Massively improve queue performance, especially on a large playlist</li>
+                    <li>Follow the system light/dark theme preference (#98, #100)</li>
+                    <li>Don't freeze the UI when MPD is unreachable or the connection is lost (#101)</li>
+                    <li>Fix crashes caused by releasing GTK objects outside the main loop (#63)</li>
+                    <li>Open the queue filter when typing in the queue, and filter faster</li>
+                    <li>Sort numeric queue columns by number</li>
+                    <li>Order playlists by name (#90)</li>
+                    <li>Remember whether the main window is maximized</li>
+                    <li>Show all values of multivalued tags, such as several artists</li>
+                    <li>Fix stream URIs losing a slash, and searching the library for special characters</li>
+                    <li>Validate the configuration and save it safely</li>
+                    <li>Include missing icons in the binary archive (#81)</li>
+                </ul>
+            </description>
+        </release>
         <release date="2023-10-04" version="0.22">
             <description>
                 <p>Changelog:</p>
