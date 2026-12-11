@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/gotk3/gotk3/gdk"
@@ -689,10 +690,10 @@ func (w *MainWindow) onQueueTreeViewDragEnd() {
 	}
 }
 
-func (w *MainWindow) onQueueTreeViewKeyPress(_ *gtk.TreeView, event *gdk.Event) {
+func (w *MainWindow) onQueueTreeViewKeyPress(_ *gtk.TreeView, event *gdk.Event) bool {
 	evt := gdk.EventKeyNewFromEvent(event)
 	state := gdk.ModifierType(evt.State()) & gtk.AcceleratorGetDefaultModMask()
-	switch evt.KeyVal() {
+	switch keyVal := evt.KeyVal(); keyVal {
 	// Enter: apply current selection
 	case gdk.KEY_Return:
 		if state == 0 {
@@ -718,12 +719,27 @@ func (w *MainWindow) onQueueTreeViewKeyPress(_ *gtk.TreeView, event *gdk.Event) 
 		if state == 0 {
 			w.playerPlayPause()
 		}
-	// Ctrl+F: activate search bar
-	case gdk.KEY_f:
-		if state == gdk.CONTROL_MASK {
+	default:
+		// Ctrl+F: activate search bar
+		if keyVal == gdk.KEY_f && state == gdk.CONTROL_MASK {
 			w.QueueSearchBar.SetSearchMode(true)
+			break
+		}
+
+		// A printable character (possibly with Shift): start or continue filtering with it
+		if state&^gdk.SHIFT_MASK == 0 && unicode.IsPrint(gdk.KeyvalToUnicode(keyVal)) {
+			// Until the search bar is first revealed its entry isn't realized and drops the keys it gets, this one
+			// and those typed during the reveal animation. Realize it first, as gtk_search_bar_handle_event() does
+			if !w.QueueSearchEntry.GetRealized() {
+				w.QueueSearchEntry.Realize()
+			}
+			w.QueueSearchBar.SetSearchMode(true)
+			w.QueueSearchEntry.GrabFocusWithoutSelecting()
+			// Pass the key on to the now focused entry, which also lets an input method handle it
+			return w.QueueSearchEntry.Event(event)
 		}
 	}
+	return false
 }
 
 func (w *MainWindow) onStreamAdd() {
