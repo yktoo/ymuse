@@ -183,6 +183,14 @@ func (cl *CommandList) Add(uri string) {
 	cl.cmdQ.PushBack(&command{fmt.Sprintf("add %s", quote(uri)), nil, cmdNoReturn})
 }
 
+// FindAdd adds the songs matching the filter to the queue, like Client.Find does finding them, but without
+// transferring them to the client. The args are tag/value pairs, for example:
+//
+//	FindAdd("artist", "Artist Name", "album", "Album Name")
+func (cl *CommandList) FindAdd(args ...string) {
+	cl.cmdQ.PushBack(&command{"findadd " + quoteArgs(args), nil, cmdNoReturn})
+}
+
 // Clear clears the current playlist.
 func (cl *CommandList) Clear() {
 	cl.cmdQ.PushBack(&command{"clear", nil, cmdNoReturn})

@@ -291,9 +291,6 @@ msgstr "Überall"
 msgid "Failed to add item to the playlist"
 msgstr "Stück zur Wiedergabeliste hinzufügen fehlgeschlagen"
 
-msgid "Failed to add item to the queue"
-msgstr "Stück zur Warteschlange hinzufügen fehlgeschlagen"
-
 msgid "Failed to add playlist to the queue"
 msgstr "Wiedergabeliste zur Warteschlange hinzufügen fehlgeschlagen"
 

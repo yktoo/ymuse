@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/textproto"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -630,5 +631,37 @@ func TestShuffle(t *testing.T) {
 	var mpdErr Error
 	if err := cli.Shuffle(0, len(before)+1); !errors.As(err, &mpdErr) {
 		t.Errorf("Shuffle beyond the queue = %v, want an MPD error", err)
+	}
+}
+
+func TestFind(t *testing.T) {
+	cli := localDial(t)
+	defer teardown(cli, t)
+
+	attrs, err := cli.Find("genre", "Rock", "artist", "")
+	if err != nil {
+		t.Fatalf("Find() failed: %v", err)
+	}
+	if len(attrs) != 0 { // Songs without an artist are all odd, hence Jazz
+		t.Errorf("Find(Rock, no artist) = %v, want none", attrs)
+	}
+
+	attrs, err = cli.Find("artist", "Artist 4", "genre", "Rock")
+	if err != nil {
+		t.Fatalf("Find() failed: %v", err)
+	}
+	var files []string
+	for _, a := range attrs {
+		if a["Artist"] != "Artist 4" || a["Genre"] != "Rock" {
+			t.Errorf("Find() returned non-matching %v", a)
+		}
+		files = append(files, a["file"])
+	}
+	if want := songs(4, 14, 24, 34, 44, 54, 64, 74, 84, 94); !slices.Equal(files, want) {
+		t.Errorf("Find() files = %v, want %v", files, want)
+	}
+
+	if _, err := cli.Find("artist"); err == nil {
+		t.Error("Find() with an incomplete filter succeeded")
 	}
 }

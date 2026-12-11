@@ -293,9 +293,6 @@ msgstr "Overal"
 msgid "Failed to add item to the playlist"
 msgstr "Het is niet gelukt om het item aan de afspeellijst toe te voegen"
 
-msgid "Failed to add item to the queue"
-msgstr "Het is niet gelukt om het item aan de wachtrij toe te voegen"
-
 msgid "Failed to add playlist to the queue"
 msgstr "Het is niet gelukt om de afspeellijst aan de wachtrij toe te voegen"
 

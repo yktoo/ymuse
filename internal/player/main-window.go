@@ -1540,7 +1540,7 @@ func (w *MainWindow) queueLibraryElement(replace triBool, element LibraryPathEle
 
 	// If it's a URI-enabled element
 	if uh, ok := element.(URIHolder); ok {
-		w.queueURIs(replace, uh.URI())
+		w.queueTracks(replace, func(commands *mpd.CommandList) { commands.Add(uh.URI()) })
 		return
 	}
 
@@ -1550,22 +1550,9 @@ func (w *MainWindow) queueLibraryElement(replace triBool, element LibraryPathEle
 		return
 	}
 
-	// Attribute-enabled path: extend the current path filter with the element
+	// Attribute-enabled path: extend the current path filter with the element, and let MPD add the matching tracks
 	if filter := w.libPath.AsFilter(element); len(filter) > 0 {
-		var attrs []mpd.Attrs
-		var err error
-		w.connector.IfConnected(func(client *mpd.Client) {
-			// For the lack of FindAdd() command in gompd, we need to query tracks first
-			attrs, err = client.Find(filter...)
-		})
-
-		// Check for error
-		if w.errCheckDialog(err, glib.Local("Failed to add item to the queue")) {
-			return
-		}
-
-		// Convert attrs to list of URIs and queue them
-		w.queueURIs(replace, util.MapAttrsToSlice(attrs, "file")...)
+		w.queueTracks(replace, func(commands *mpd.CommandList) { commands.FindAdd(filter...) })
 		return
 	}
 
@@ -1576,33 +1563,13 @@ func (w *MainWindow) queueLibraryElement(replace triBool, element LibraryPathEle
 // queuePlaylist adds or replaces the content of the queue with the specified playlist
 func (w *MainWindow) queuePlaylist(replace triBool, uri string) {
 	log.Debugf("queuePlaylist(%v, %v)", replace, uri)
-	var err error
-	replaced := replace == tbTrue || replace == tbNone && config.GetConfig().PlaylistDefaultReplace
-	w.connector.IfConnected(func(client *mpd.Client) {
-		commands := client.BeginCommandList()
-
-		// Clear the queue, if needed
-		if replaced {
-			commands.Clear()
-		}
-
-		// Add the content of the playlist
-		// NB: extract only playlist name from the URI for now
-		commands.PlaylistLoad(strings.TrimSuffix(path.Base(uri), ".m3u"), -1, -1)
-
-		// Run the commands
-		err = commands.End()
-	})
-
-	// Check for error
-	if w.errCheckDialog(err, glib.Local("Failed to add playlist to the queue")) {
-		return
-	}
-
-	// Initiate post-replace actions, if necessary
-	if replaced {
-		w.queueReplaced()
-	}
+	w.queueApply(
+		replace == tbTrue || replace == tbNone && config.GetConfig().PlaylistDefaultReplace,
+		glib.Local("Failed to add playlist to the queue"),
+		func(commands *mpd.CommandList) {
+			// NB: extract only playlist name from the URI for now
+			commands.PlaylistLoad(strings.TrimSuffix(path.Base(uri), ".m3u"), -1, -1)
+		})
 }
 
 // queueReplaced runs necessary post-queue-replace actions
@@ -1751,38 +1718,24 @@ func (w *MainWindow) queueSortApply(descending bool) {
 // queueStream adds or replaces the content of the queue with the specified stream
 func (w *MainWindow) queueStream(replace triBool, uri string) {
 	log.Debugf("queueStream(%v, %v)", replace, uri)
-	var err error
-	replaced := replace == tbTrue || replace == tbNone && config.GetConfig().StreamDefaultReplace
-	w.connector.IfConnected(func(client *mpd.Client) {
-		commands := client.BeginCommandList()
-
-		// Clear the queue, if needed
-		if replaced {
-			commands.Clear()
-		}
-
-		// Add the URI of the stream
-		commands.Add(uri)
-
-		// Run the commands
-		err = commands.End()
-	})
-
-	// Check for error
-	if w.errCheckDialog(err, glib.Local("Failed to add stream to the queue")) {
-		return
-	}
-
-	// Initiate post-replace actions, if necessary
-	if replaced {
-		w.queueReplaced()
-	}
+	w.queueApply(
+		replace == tbTrue || replace == tbNone && config.GetConfig().StreamDefaultReplace,
+		glib.Local("Failed to add stream to the queue"),
+		func(commands *mpd.CommandList) { commands.Add(uri) })
 }
 
-// queueURIs adds or replaces the content of the queue with the specified URIs
-func (w *MainWindow) queueURIs(replace triBool, uris ...string) {
+// queueTracks adds or replaces the content of the queue with the tracks added by the given function
+func (w *MainWindow) queueTracks(replace triBool, add func(commands *mpd.CommandList)) {
+	w.queueApply(
+		replace == tbTrue || replace == tbNone && config.GetConfig().TrackDefaultReplace,
+		glib.Local("Failed to add track(s) to the queue"),
+		add)
+}
+
+// queueApply runs the commands added by the given function in one command list, clearing the queue first if replaced
+// is true. errMessage is shown should that fail
+func (w *MainWindow) queueApply(replaced bool, errMessage string, add func(commands *mpd.CommandList)) {
 	var err error
-	replaced := replace == tbTrue || replace == tbNone && config.GetConfig().TrackDefaultReplace
 	w.connector.IfConnected(func(client *mpd.Client) {
 		commands := client.BeginCommandList()
 
@@ -1790,18 +1743,12 @@ func (w *MainWindow) queueURIs(replace triBool, uris ...string) {
 		if replaced {
 			commands.Clear()
 		}
-
-		// Add the URIs
-		for _, uri := range uris {
-			commands.Add(uri)
-		}
-
-		// Run the commands
+		add(commands)
 		err = commands.End()
 	})
 
 	// Check for error
-	if w.errCheckDialog(err, glib.Local("Failed to add track(s) to the queue")) {
+	if w.errCheckDialog(err, errMessage) {
 		return
 	}
 

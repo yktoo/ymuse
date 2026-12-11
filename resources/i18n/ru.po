@@ -297,9 +297,6 @@ msgstr "Везде"
 msgid "Failed to add item to the playlist"
 msgstr "Не удалось добавить элемент к плейлисту"
 
-msgid "Failed to add item to the queue"
-msgstr "Не удалось добавить элемент к очереди"
-
 msgid "Failed to add playlist to the queue"
 msgstr "Не удалось добавить плейлист к очереди"
 

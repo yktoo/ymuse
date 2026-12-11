@@ -258,9 +258,6 @@ msgstr "編集"
 msgid "Everywhere"
 msgstr "指定なし"
 
-msgid "Failed to add item to the queue"
-msgstr "アイテムをキューへ追加できませんでした"
-
 msgid "Failed to add playlist to the queue"
 msgstr "プレイリストをキューへ追加できませんでした"
 

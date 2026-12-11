@@ -154,8 +154,41 @@ func newServer() *server {
 		filename := fmt.Sprintf("song%04d.ogg", i)
 		s.database[i]["file"] = filename
 		s.index[filename] = i
+		// Tags for find: two genres, five artists, and every tenth song without an artist
+		s.database[i]["Genre"] = []string{"Rock", "Jazz"}[i%2]
+		if i%10 != 9 {
+			s.database[i]["Artist"] = fmt.Sprintf("Artist %d", i%5)
+		}
 	}
 	return s
+}
+
+// findTags lists the tags find and findadd accept, by their lowercase name
+var findTags = map[string]string{"file": "file", "artist": "Artist", "genre": "Genre"}
+
+// find returns the database indices of the songs matching all the tag/value pairs in args (the old, pre-filter
+// expression syntax), in database order. A missing tag matches an empty value. On error, it returns an ACK message
+func (s *server) find(args []string) (songs []int, errMsg string) {
+	if len(args) == 0 || len(args)%2 != 0 {
+		return nil, "incorrect arguments"
+	}
+	for i := 0; i < len(args); i += 2 {
+		tag, ok := findTags[strings.ToLower(args[i])]
+		if !ok {
+			return nil, "Unknown filter type: " + args[i]
+		}
+		args[i] = tag
+	}
+	for i, song := range s.database {
+		match := true
+		for j := 0; j < len(args) && match; j += 2 {
+			match = song[args[j]] == args[j+1]
+		}
+		if match {
+			songs = append(songs, i)
+		}
+	}
+	return songs, ""
 }
 
 // printf writes a response line to the client. A write error means the client is gone: it's ignored, as the next read
@@ -340,6 +373,29 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		s.currentPlaylist.Append(pl)
 	case "clear":
 		s.currentPlaylist.Clear()
+	case "find":
+		songs, errMsg := s.find(args[1:])
+		if errMsg != "" {
+			ack("%s", errMsg)
+			return
+		}
+		for _, i := range songs {
+			printf(p, "file: %s", s.database[i]["file"])
+			for _, tag := range []string{"Artist", "Genre"} {
+				if v, ok := s.database[i][tag]; ok {
+					printf(p, "%s: %s", tag, v)
+				}
+			}
+		}
+	case "findadd":
+		songs, errMsg := s.find(args[1:])
+		if errMsg != "" {
+			ack("%s", errMsg)
+			return
+		}
+		for _, i := range songs {
+			s.currentPlaylist.Add(i)
+		}
 	case "add":
 		if len(args) != 2 {
 			ack("wrong number of arguments")

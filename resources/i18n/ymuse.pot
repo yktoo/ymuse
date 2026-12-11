@@ -279,9 +279,6 @@ msgstr ""
 msgid "Failed to add item to the playlist"
 msgstr ""
 
-msgid "Failed to add item to the queue"
-msgstr ""
-
 msgid "Failed to add playlist to the queue"
 msgstr ""
 
