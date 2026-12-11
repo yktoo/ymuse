@@ -87,7 +87,7 @@ func TestBuilder_BindWidgets(t *testing.T) {
 			} else if err := b.BindWidgets(tt.target); (err != nil) != tt.wantErr {
 				t.Errorf("BindWidgets() error = %v, wantErr %v", err, tt.wantErr)
 			} else if err != nil {
-				fmt.Println("Got error:", err)
+				t.Log("Got error:", err)
 			}
 		})
 	}
@@ -186,7 +186,7 @@ func TestNewBuilder(t *testing.T) {
 			// On an expected error or if there's nothing more to check: stop here
 			if err != nil || tt.id == "" {
 				if err != nil {
-					fmt.Println("Got error:", err)
+					t.Log("Got error:", err)
 				}
 				return
 			}

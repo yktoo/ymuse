@@ -11,7 +11,6 @@ import (
 	"net/textproto"
 	"reflect"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -60,31 +59,23 @@ func TestQuoteArgs(t *testing.T) {
 	}
 }
 
-// testServers holds the fake MPD server of each running test
-var testServers sync.Map // *testing.T -> *mpdtest.Server
-
-// testServer returns the fake MPD server of the test, starting it if needed. Each test gets its own server, so that
-// tests don't depend on each other's state
-func testServer(t *testing.T) *mpdtest.Server {
-	t.Helper()
-	if s, ok := testServers.Load(t); ok {
-		return s.(*mpdtest.Server)
-	}
-	s := mpdtest.New(t)
-	testServers.Store(t, s)
-	t.Cleanup(func() { testServers.Delete(t) })
-	return s
-}
-
 // testDialer is the dialer used by tests
 var testDialer = Dialer{IOTimeout: 5 * time.Second}
 
-func localDial(t *testing.T) *Client {
+// newClient starts a fake MPD server with the given options, of the test's own, and returns a client connected to it,
+// along with the server
+func newClient(t *testing.T, opts ...mpdtest.Option) (*Client, *mpdtest.Server) {
 	t.Helper()
-	srv := testServer(t)
+	srv := mpdtest.New(t, opts...)
+	return dial(t, srv), srv
+}
+
+// dial returns a new client connected to the server
+func dial(t *testing.T, srv *mpdtest.Server) *Client {
+	t.Helper()
 	cli, err := testDialer.Dial(context.Background(), srv.Network(), srv.Addr())
 	if err != nil {
-		t.Fatalf("Dial(%q) = %v, %s want PTR, nil", srv.Addr(), cli, err)
+		t.Fatalf("Dial(%q) failed: %v", srv.Addr(), err)
 	}
 	return cli
 }
@@ -92,18 +83,21 @@ func localDial(t *testing.T) *Client {
 // teardown closes a client or a watcher, failing the test on error. It's safe to call from another goroutine.
 func teardown(c io.Closer, t *testing.T) {
 	if err := c.Close(); err != nil {
-		t.Errorf("Close() = %s need nil", err)
+		t.Errorf("Close() failed: %v", err)
 	}
 }
 
-// libraryFiles returns the URIs of all songs in the library
-func libraryFiles(t *testing.T, cli *Client) []string {
+// libraryFiles returns the URIs of the first n songs in the library, failing the test if there are fewer
+func libraryFiles(t *testing.T, cli *Client, n int) []string {
 	t.Helper()
 	files, err := cli.List("file")
 	if err != nil {
-		t.Fatalf(`Client.List("file") failed: %s`, err)
+		t.Fatalf(`List("file") failed: %v`, err)
 	}
-	return files
+	if len(files) < n {
+		t.Fatalf("the library has %d songs, want at least %d", len(files), n)
+	}
+	return files[:n]
 }
 
 func attrsEqual(left, right Attrs) bool {
@@ -120,27 +114,24 @@ func attrsEqual(left, right Attrs) bool {
 
 func TestPlaylistInfo(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	// Add songs to the current playlist.
 	all := 4
-	files := libraryFiles(t, cli)
-	if len(files) < all {
-		t.Fatalf("Add more then %d audio file to your MPD to run this test.", all)
-	}
+	files := libraryFiles(t, cli, all)
 	for i := range all {
 		if err := cli.Add(files[i]); err != nil {
-			t.Fatalf("Client.Add failed: %s\n", err)
+			t.Fatalf("Add() failed: %v", err)
 		}
 	}
 
 	pls, err := cli.PlaylistInfo(-1, -1)
 	if err != nil {
-		t.Fatalf("Client.PlaylistInfo(-1, -1) = %v, %s need _, nil", pls, err)
+		t.Fatalf("PlaylistInfo(-1, -1) failed: %v", err)
 	}
 	if len(pls) != all {
-		t.Fatalf("Client.PlaylistInfo(-1, -1) len = %d need %d", len(pls), all)
+		t.Fatalf("PlaylistInfo(-1, -1) returned %d songs, want %d", len(pls), all)
 	}
 	for i, song := range pls {
 		if _, ok := song["file"]; !ok {
@@ -148,7 +139,7 @@ func TestPlaylistInfo(t *testing.T) {
 		}
 		pls1, err := cli.PlaylistInfo(i, -1)
 		if err != nil {
-			t.Errorf("Client.PlaylistInfo(%d, -1) = %v, %s need _, nil", i, pls1, err)
+			t.Fatalf("PlaylistInfo(%d, -1) failed: %v", i, err)
 		}
 		if !attrsEqual(pls[i], pls1[0]) {
 			t.Errorf("song at position %d is %v; want %v", i, pls[i], pls1[0])
@@ -157,23 +148,23 @@ func TestPlaylistInfo(t *testing.T) {
 
 	pls, err = cli.PlaylistInfo(2, 4)
 	if err != nil {
-		t.Fatalf("Client.PlaylistInfo(2, 4) = %v, %s need _, nil", pls, err)
+		t.Fatalf("PlaylistInfo(2, 4) failed: %v", err)
 	}
 	if len(pls) != 2 {
-		t.Fatalf("Client.PlaylistInfo(2, 4) len = %d need 2", len(pls))
+		t.Fatalf("PlaylistInfo(2, 4) returned %d songs, want 2", len(pls))
 	}
 }
 
 func TestListInfo(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	fileCount, dirCount, plsCount := 0, 0, 0
 
 	ls, err := cli.ListInfo("foo")
 	if err != nil {
-		t.Fatalf(`Client.ListInfo("") = %v, %s need _, nil`, ls, err)
+		t.Fatalf(`ListInfo("") failed: %v`, err)
 	}
 	for i, item := range ls {
 		if _, ok := item["file"]; ok {
@@ -205,12 +196,12 @@ func TestListInfo(t *testing.T) {
 
 func TestCurrentSong(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	attrs, err := cli.CurrentSong()
 	if err != nil {
-		t.Fatalf("Client.CurrentSong() = %v, %s need _, nil", attrs, err)
+		t.Fatalf("CurrentSong() failed: %v", err)
 	}
 	if len(attrs) == 0 {
 		return // no current song
@@ -222,7 +213,7 @@ func TestCurrentSong(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	if cli.Version() != "0.23.0" {
@@ -232,12 +223,12 @@ func TestVersion(t *testing.T) {
 
 func TestUpdate(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	id, err := cli.Update("foo")
 	if err != nil {
-		t.Fatalf("Client.Update failed: %s\n", err)
+		t.Fatalf("Update() failed: %v", err)
 	}
 	if id < 1 {
 		t.Errorf("job id is too small: %d", id)
@@ -246,12 +237,12 @@ func TestUpdate(t *testing.T) {
 
 func TestRescan(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	id, err := cli.Rescan("foo")
 	if err != nil {
-		t.Fatalf("Client.Rescan failed: %s\n", err)
+		t.Fatalf("Rescan() failed: %v", err)
 	}
 	if id < 1 {
 		t.Errorf("job id is too small: %d", id)
@@ -260,12 +251,12 @@ func TestRescan(t *testing.T) {
 
 func TestListOutputs(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	outputs, err := cli.ListOutputs()
 	if err != nil {
-		t.Fatalf(`Client.ListOutputs() = %v, %s need _, nil`, outputs, err)
+		t.Fatalf(`ListOutputs() failed: %v`, err)
 	}
 	expected := []Attrs{{
 		"outputid":      "0",
@@ -293,50 +284,46 @@ func TestListOutputs(t *testing.T) {
 
 func TestEnableOutput(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	if err := cli.EnableOutput(1); err != nil {
-		t.Fatalf("Client.EnableOutput failed: %s\n", err)
+		t.Fatalf("EnableOutput() failed: %v", err)
 	}
 }
 
 func TestDisableOutput(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	if err := cli.DisableOutput(1); err != nil {
-		t.Fatalf("Client.DisableOutput failed: %s\n", err)
+		t.Fatalf("DisableOutput() failed: %v", err)
 	}
 }
 
 func TestPlaylistFunctions(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
-	files := libraryFiles(t, cli)
-	if len(files) < 2 {
-		t.Log("Add more then 1 audio file to your MPD to run this test.")
-		return
-	}
+	files := libraryFiles(t, cli, 2)
 	var err error
 	for i := range 2 {
 		if err = cli.PlaylistAdd("Test Playlist", files[i]); err != nil {
-			t.Fatalf("Client.PlaylistAdd failed: %s\n", err)
+			t.Fatalf("PlaylistAdd() failed: %v", err)
 		}
 	}
 	attrs, err := cli.ListPlaylists()
 	if err != nil {
-		t.Fatalf("Client.ListPlaylists failed: %s\n", err)
+		t.Fatalf("ListPlaylists() failed: %v", err)
 	}
 	if i := attrsListIndex(attrs, "playlist", "Test Playlist"); i < 0 {
 		t.Fatalf("Couldn't find playlist \"Test Playlist\" in %v\n", attrs)
 	}
 	playlist, err := cli.PlaylistContents("Test Playlist")
 	if err != nil {
-		t.Fatalf("Client.PlaylistContents failed: %s\n", err)
+		t.Fatalf("PlaylistContents() failed: %v", err)
 	}
 	if len(playlist) != 2 || playlist[0]["file"] != files[0] || playlist[1]["file"] != files[1] {
 		t.Fatalf("PlaylistContents returned %v; want %q and %q", playlist, files[0], files[1])
@@ -344,37 +331,37 @@ func TestPlaylistFunctions(t *testing.T) {
 	// Remove the rename target, if any; it may well not exist
 	_ = cli.PlaylistRemove("Test Playlist 2")
 	if err = cli.PlaylistRename("Test Playlist", "Test Playlist 2"); err != nil {
-		t.Fatalf("Client.PlaylistRename failed: %s\n", err)
+		t.Fatalf("PlaylistRename() failed: %v", err)
 	}
 	if err = cli.Clear(); err != nil {
-		t.Fatalf("Client.Clear failed: %s\n", err)
+		t.Fatalf("Clear() failed: %v", err)
 	}
 	if err = cli.PlaylistLoad("Test Playlist 2", -1, -1); err != nil {
-		t.Fatalf("Client.Load failed: %s\n", err)
+		t.Fatalf("Load() failed: %v", err)
 	}
 	attrs, err = cli.PlaylistInfo(-1, -1)
 	if err != nil {
-		t.Fatalf("Client.PlaylistInfo failed: %s\n", err)
+		t.Fatalf("PlaylistInfo() failed: %v", err)
 	}
 	if !attrsListEqualKey(playlist, attrs, "file") {
 		t.Fatalf("Unexpected playlist: %v != %v\n", attrs, playlist)
 	}
 	if err = cli.PlaylistRemove("Test Playlist 2"); err != nil {
-		t.Fatalf("Client.PlaylistRemove failed: %s\n", err)
+		t.Fatalf("PlaylistRemove() failed: %v", err)
 	}
 	attrs, err = cli.ListPlaylists()
 	if err != nil {
-		t.Fatalf("Client.ListPlaylists failed: %s\n", err)
+		t.Fatalf("ListPlaylists() failed: %v", err)
 	}
 	if i := attrsListIndex(attrs, "playlist", "Test Playlist 2"); i > -1 {
 		t.Fatalf("Found playlist \"Test Playlist 2\" in %v\n", attrs)
 	}
 	if err = cli.PlaylistSave("Test Playlist"); err != nil {
-		t.Fatalf("Client.PlaylistSave failed: %s\n", err)
+		t.Fatalf("PlaylistSave() failed: %v", err)
 	}
 	attrs, err = cli.PlaylistContents("Test Playlist")
 	if err != nil {
-		t.Fatalf("Client.PlaylistContents failed: %s\n", err)
+		t.Fatalf("PlaylistContents() failed: %v", err)
 	}
 	if !attrsListEqual(playlist, attrs) {
 		t.Fatalf("Unexpected playlist: %v != %v\n", attrs, playlist)
@@ -416,7 +403,7 @@ func attrsListEqualKey(a, b []Attrs, key string) bool {
 
 func TestResponseErrorHandling(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	for name, fn := range map[string]func() error{
@@ -440,7 +427,7 @@ func TestResponseErrorHandling(t *testing.T) {
 
 func TestAlbumArt(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 	tests := []struct {
 		name    string
@@ -466,7 +453,7 @@ func TestAlbumArt(t *testing.T) {
 
 func TestReadPicture(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 	tests := []struct {
 		name    string
@@ -496,7 +483,7 @@ func TestReadPicture(t *testing.T) {
 
 func TestClient_ReadPictureWithoutPicture(t *testing.T) {
 	t.Parallel()
-	c := localDial(t)
+	c, _ := newClient(t)
 	defer teardown(c, t)
 
 	// MPD responds with a bare OK: that's no picture, and not a reason to drop the connection
@@ -516,7 +503,7 @@ func TestClient_ReadPictureMalformedLength(t *testing.T) {
 	t.Parallel()
 	for _, uri := range []string{"/file/with/negative-length", "/file/with/huge-length", "/file/with/negative-size"} {
 		t.Run(uri, func(t *testing.T) {
-			c := localDial(t)
+			c, _ := newClient(t)
 			defer teardown(c, t)
 
 			// The response can't be trusted: it must fail the connection instead of panicking or allocating the
@@ -535,7 +522,7 @@ func TestClient_ReadPictureMalformedLength(t *testing.T) {
 
 func TestErrorResponses(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	// MPD reports the index of the failed command in a command list
@@ -584,7 +571,7 @@ func TestRangeFunctions_NegativeStart(t *testing.T) {
 	t.Parallel()
 	// A negative start with a non-negative end is an error everywhere, and so are both negative, except where that
 	// means the whole queue. Errors are returned before anything is sent
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 	cl := cli.BeginCommandList()
 	for _, r := range []struct{ start, end int }{{-1, 3}, {-1, -1}} {
@@ -615,7 +602,7 @@ func TestRangeFunctions_NegativeStart(t *testing.T) {
 
 func TestShuffle(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 	files := func() []string {
 		t.Helper()
@@ -629,7 +616,7 @@ func TestShuffle(t *testing.T) {
 		}
 		return names
 	}
-	for _, f := range libraryFiles(t, cli)[:3] {
+	for _, f := range libraryFiles(t, cli, 3) {
 		if err := cli.Add(f); err != nil {
 			t.Fatal(err)
 		}
@@ -657,7 +644,7 @@ func TestShuffle(t *testing.T) {
 
 func TestFind(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	attrs, err := cli.Find("genre", "Rock", "artist", "")

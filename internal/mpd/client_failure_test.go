@@ -25,7 +25,7 @@ func TestClient_Timeout(t *testing.T) {
 	defer teardown(c, t)
 
 	srv.Stall()
-	within(t, time.Second, "Status()", func() { _, err = c.Status() })
+	mpdtest.Within(t, time.Second, "Status()", func() { _, err = c.Status() })
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("Status() on a stalled server error = %v, want a timeout", err)
 	}
@@ -38,7 +38,7 @@ func TestClient_Timeout(t *testing.T) {
 	if _, err := c.Status(); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("Status() after a timeout error = %v, want the timeout error", err)
 	}
-	within(t, time.Second, "Close()", func() { err = c.Close() })
+	mpdtest.Within(t, time.Second, "Close()", func() { err = c.Close() })
 	if err != nil {
 		t.Errorf("Close() after a timeout error = %v, want nil", err)
 	}
@@ -75,7 +75,7 @@ func TestClient_SlowResponseWithinTimeout(t *testing.T) {
 
 func TestClient_Close(t *testing.T) {
 	t.Parallel()
-	c := localDial(t)
+	c, _ := newClient(t)
 	if err := c.Close(); err != nil {
 		t.Errorf("Close() = %v, want nil", err)
 	}
@@ -89,7 +89,7 @@ func TestClient_Close(t *testing.T) {
 
 func TestClient_ConcurrentCommandLists(t *testing.T) {
 	t.Parallel()
-	c := localDial(t)
+	c, _ := newClient(t)
 	defer teardown(c, t)
 
 	// Requests made by other goroutines must not end up inside a command list
@@ -163,7 +163,7 @@ func TestClient_QueuedRequestGetsFirstError(t *testing.T) {
 
 func TestClient_CloseDuringCommandLists(t *testing.T) {
 	t.Parallel()
-	c := localDial(t)
+	c, _ := newClient(t)
 	done := make(chan error)
 	go func() {
 		for {
@@ -199,7 +199,7 @@ func TestClient_UnexpectedResponseKeepsConnection(t *testing.T) {
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
-			c := localDial(t)
+			c, _ := newClient(t)
 			defer teardown(c, t)
 
 			// The response was read in full: it's an error, but not one that breaks the connection

@@ -7,49 +7,27 @@ package mpd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/yktoo/ymuse/internal/mpd/mpdtest"
 )
 
-func localWatch(t *testing.T, names ...string) *Watcher {
+// watch returns a new watcher of the given subsystems, connected to the server
+func watch(t *testing.T, srv *mpdtest.Server, names ...string) *Watcher {
 	t.Helper()
-	srv := testServer(t)
 	w, err := testDialer.Watch(context.Background(), srv.Network(), srv.Addr(), names...)
 	if err != nil {
-		t.Fatalf("Watch(%q) = %v, %s want PTR, nil", srv.Addr(), w, err)
+		t.Fatalf("Watch(%q) failed: %v", srv.Addr(), err)
 	}
 	return w
-}
-
-func loadTestFiles(t *testing.T, cli *Client, n int) (ok bool) {
-	if err := cli.Clear(); err != nil {
-		t.Fatalf("Client.Clear failed: %s\n", err)
-	}
-	files := libraryFiles(t, cli)
-	if len(files) < n {
-		t.Log("Add files to your MPD to run this test.")
-		return
-	}
-	for i := range n {
-		if err := cli.Add(files[i]); err != nil {
-			t.Fatalf("Client.Add failed: %s\n", err)
-		}
-	}
-	return true
 }
 
 // waitIdle waits until the given number of connections idle on the server
 func waitIdle(t *testing.T, srv *mpdtest.Server, n int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for srv.IdleCount() != n {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %d idle connections, got %d", n, srv.IdleCount())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	mpdtest.Eventually(t, 3*time.Second, fmt.Sprintf("%d idle connections", n), func() bool { return srv.IdleCount() == n })
 }
 
 // wantEvent waits for an event from the watcher and checks it
@@ -58,10 +36,10 @@ func wantEvent(t *testing.T, w *Watcher, want string) {
 	select {
 	case subsystem := <-w.Event:
 		if subsystem != want {
-			t.Fatalf("Unexpected result: %q != %q", subsystem, want)
+			t.Fatalf("event = %q, want %q", subsystem, want)
 		}
 	case err := <-w.Error:
-		t.Fatalf("Client.idle failed: %s", err)
+		t.Fatalf("watcher failed: %v", err)
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for %q event", want)
 	}
@@ -69,31 +47,32 @@ func wantEvent(t *testing.T, w *Watcher, want string) {
 
 func TestWatcher(t *testing.T) {
 	t.Parallel()
-	c := localDial(t)
+	c, srv := newClient(t)
 	defer teardown(c, t)
-	if !loadTestFiles(t, c, 10) {
-		return
+	for _, file := range libraryFiles(t, c, 10) {
+		if err := c.Add(file); err != nil {
+			t.Fatalf("Add() failed: %v", err)
+		}
 	}
 
 	// Only the watched subsystems are reported
-	srv := testServer(t)
-	w := localWatch(t, "playlist")
+	w := watch(t, srv, "playlist")
 	defer teardown(w, t)
 	waitIdle(t, srv, 1)
 
 	if err := c.Play(-1); err != nil { // player change, not watched
-		t.Fatalf("Client.Play failed: %s\n", err)
+		t.Fatalf("Play() failed: %v", err)
 	}
 	if err := c.Delete(5, -1); err != nil { // playlist change
-		t.Fatalf("Client.Delete failed: %s\n", err)
+		t.Fatalf("Delete() failed: %v", err)
 	}
 	wantEvent(t, w, "playlist")
 }
 
 func TestWatcher_Notify(t *testing.T) {
 	t.Parallel()
-	srv := testServer(t)
-	w := localWatch(t)
+	srv := mpdtest.New(t)
+	w := watch(t, srv)
 	defer teardown(w, t)
 	for _, name := range []string{"mixer", "options", "database"} {
 		waitIdle(t, srv, 1)
@@ -128,8 +107,8 @@ func TestWatcher_CloseStalled(t *testing.T) {
 	// Leave an event unread, and make the server unresponsive
 	srv.Notify("player")
 	srv.Stall()
-	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
-	within(t, 500*time.Millisecond, "second Close()", func() { teardown(w, t) })
+	mpdtest.Within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
+	mpdtest.Within(t, 500*time.Millisecond, "second Close()", func() { teardown(w, t) })
 }
 
 func TestWatcher_ServerKilled(t *testing.T) {
@@ -152,13 +131,13 @@ func TestWatcher_ServerKilled(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no error reported after the server was killed")
 	}
-	within(t, time.Second, "channels closing", func() {
+	mpdtest.Within(t, time.Second, "channels closing", func() {
 		for range w.Event {
 		}
 		for range w.Error {
 		}
 	})
-	within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
+	mpdtest.Within(t, 500*time.Millisecond, "Close()", func() { teardown(w, t) })
 }
 
 func TestWatcher_StopsOnMPDError(t *testing.T) {
@@ -180,7 +159,7 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no error reported")
 	}
-	within(t, time.Second, "channels closing", func() {
+	mpdtest.Within(t, time.Second, "channels closing", func() {
 		for range w.Event {
 		}
 		for range w.Error {
@@ -190,8 +169,8 @@ func TestWatcher_StopsOnMPDError(t *testing.T) {
 
 func TestWatcher_ChangesWhileNotIdling(t *testing.T) {
 	t.Parallel()
-	srv := testServer(t)
-	w := localWatch(t)
+	srv := mpdtest.New(t)
+	w := watch(t, srv)
 	defer teardown(w, t)
 
 	// Whichever change ends the idle, the other one must be reported by the next idle, not lost
@@ -216,8 +195,7 @@ func TestWatcher_ChangesWhileNotIdling(t *testing.T) {
 
 func TestIdle_ReportsPendingChanges(t *testing.T) {
 	t.Parallel()
-	srv := testServer(t)
-	c := localDial(t)
+	c, srv := newClient(t)
 	defer teardown(c, t)
 
 	// Changes made before idle are reported at once, all in one response. The unsubscribed ones are cleared too

@@ -724,7 +724,7 @@ audio_output {
 
 	// Wait for MPD to accept connections, then index the library
 	var c *Client
-	waitFor(t, 10*time.Second, "MPD to accept connections", func() bool {
+	mpdtest.Eventually(t, 10*time.Second, "MPD to accept connections", func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		c, err = testDialer.Dial(ctx, "tcp", addr)
@@ -734,7 +734,7 @@ audio_output {
 	if _, err := c.Update(""); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
-	waitFor(t, 10*time.Second, "MPD to index the library", func() bool {
+	mpdtest.Eventually(t, 10*time.Second, "MPD to index the library", func() bool {
 		st, err := c.Status()
 		if err != nil {
 			t.Fatalf("Status() error = %v", err)
@@ -746,18 +746,6 @@ audio_output {
 		t.Fatalf("List(file) = %q, %v, want %d files", files, err, len(contractLibrary))
 	}
 	return "tcp", addr
-}
-
-// waitFor polls cond until it returns true, failing the test if that takes longer than d
-func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 }
 
 // flacFile returns a FLAC file with no audio frames: just a STREAMINFO block for a mono 16-bit 44.1 kHz stream secs

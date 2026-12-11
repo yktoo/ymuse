@@ -12,7 +12,7 @@ import (
 
 func TestCurrentSongPromise(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	cmdl := cli.BeginCommandList()
@@ -31,7 +31,7 @@ func TestCurrentSongPromise(t *testing.T) {
 
 func TestCommandList(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	// Normal command list:
@@ -63,7 +63,7 @@ func TestCommandList(t *testing.T) {
 
 func TestCommandList_FindAdd(t *testing.T) {
 	t.Parallel()
-	cli := localDial(t)
+	cli, _ := newClient(t)
 	defer teardown(cli, t)
 
 	// The fake library has 100 songs: even ones are Rock, odd ones Jazz; song i is by "Artist i%5", unless i%10 == 9
