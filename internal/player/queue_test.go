@@ -17,6 +17,7 @@ package player
 
 import (
 	"encoding/xml"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -250,5 +251,74 @@ func TestSortQueueTracks(t *testing.T) {
 	sortQueueTracks(attrs, &number, false)
 	if ids(attrs) != ids(once) {
 		t.Errorf("second sort changed the order: %s, then %s", ids(once), ids(attrs))
+	}
+}
+
+func TestReorderTarget(t *testing.T) {
+	// A queue of 5 tracks: while a dropped row is copied, the store holds 6 rows
+	tests := []struct {
+		name                  string
+		oldPos, dropPos, rows int
+		wantPos               int
+		wantMove              bool
+	}{
+		{"drop in place", 2, 2, 6, 2, false},
+		{"drop just below itself", 2, 3, 6, 2, false},
+		{"move down", 0, 3, 6, 2, true},
+		{"move down by one", 1, 3, 6, 2, true},
+		{"move up", 3, 1, 6, 1, true},
+		{"move to the top", 4, 0, 6, 0, true},
+		{"drop past the end", 1, 5, 6, 4, true},
+		{"drop past the end of the last track", 4, 5, 6, 4, false},
+		{"drop beyond the rows", 0, 9, 6, 4, true},
+		{"single track", 0, 1, 2, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotPos, gotMove := reorderTarget(tt.oldPos, tt.dropPos, tt.rows)
+			if gotMove != tt.wantMove || (tt.wantMove && gotPos != tt.wantPos) {
+				t.Errorf("reorderTarget(%d, %d, %d) = %d, %v, want %d, %v",
+					tt.oldPos, tt.dropPos, tt.rows, gotPos, gotMove, tt.wantPos, tt.wantMove)
+			}
+		})
+	}
+}
+
+func TestQueueSavePlan(t *testing.T) {
+	queue := []mpd.Attrs{{"file": "a.flac"}, {"file": "b.flac"}, {"file": "c.flac"}}
+	rm, save := playlistCommand{op: "rm"}, playlistCommand{op: "save"}
+	add := func(uri string) playlistCommand { return playlistCommand{op: "playlistadd", uri: uri} }
+	tests := []struct {
+		name                    string
+		queue                   []mpd.Attrs
+		selected                []int
+		isNew, replace, selOnly bool
+		want                    []playlistCommand
+		wantErr                 error
+	}{
+		{name: "new playlist from the queue", queue: queue, isNew: true, replace: true, want: []playlistCommand{save}},
+		{name: "append the queue", queue: queue, want: []playlistCommand{add("a.flac"), add("b.flac"), add("c.flac")}},
+		{name: "replace with the queue", queue: queue, replace: true, want: []playlistCommand{rm, save}},
+		{name: "replace with the selection", queue: queue, selected: []int{2, 0}, replace: true, selOnly: true,
+			want: []playlistCommand{rm, add("c.flac"), add("a.flac")}},
+		{name: "new playlist from the selection", queue: queue, selected: []int{1}, isNew: true, replace: true, selOnly: true,
+			want: []playlistCommand{add("b.flac")}},
+		{name: "selection beyond a shrunk queue", queue: queue[:2], selected: []int{0, 2}, replace: true, selOnly: true,
+			wantErr: errQueueChanged},
+		{name: "negative selection", queue: queue, selected: []int{-1}, selOnly: true, wantErr: errQueueChanged},
+		{name: "selection of an emptied queue", selected: []int{0}, selOnly: true, wantErr: errQueueChanged},
+		{name: "append an empty queue", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := queueSavePlan(tt.queue, tt.selected, tt.isNew, tt.replace, tt.selOnly)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("queueSavePlan() error = %v, want %v", err, tt.wantErr)
+			}
+			// On error, nothing must be planned: not even removing the playlist
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("queueSavePlan() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

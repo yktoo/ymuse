@@ -16,20 +16,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
-"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | default \"(unknown album)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"File <big><b>{{ .file | basename }}</b></big>\n"
-"from <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(no track)</i>\n"
-"{{- end -}}\n"
-msgstr ""
-
 msgid "#"
 msgstr ""
 
@@ -45,6 +31,9 @@ msgstr ""
 msgid "%d tracks"
 msgstr ""
 
+msgid "(Re)connect to MPD"
+msgstr ""
+
 msgid "(leave empty for localhost)"
 msgstr ""
 
@@ -54,19 +43,16 @@ msgstr ""
 msgid "(new playlist)"
 msgstr ""
 
-msgid "(Re)connect to MPD"
+msgid "(unknown)"
 msgstr ""
 
-msgid "(unknown)"
+msgid "<b><big>MPD Information</big></b>"
 msgstr ""
 
 msgid "<b>Library</b>"
 msgstr ""
 
 msgid "<b>MPD connection</b>"
-msgstr ""
-
-msgid "<b><big>MPD Information</big></b>"
 msgstr ""
 
 msgid "<b>Player</b>"
@@ -81,43 +67,28 @@ msgstr ""
 msgid "<b>Streams</b>"
 msgstr ""
 
-msgid "_About…"
-msgstr ""
-
-msgid "_Connect to MPD"
-msgstr ""
-
-msgid "_Disconnect from MPD"
-msgstr ""
-
-msgid "_Keyboard shortcuts…"
-msgstr ""
-
-msgid "_Preferences…"
-msgstr ""
-
-msgid "_Quit"
-msgstr ""
-
 msgid "About"
-msgstr ""
-
-msgid "Add a new stream"
 msgstr ""
 
 msgid "Add"
 msgstr ""
 
-msgid "Add the selected item to a playlist"
+msgid "Add a new stream"
 msgstr ""
 
-msgid "Add to ▾"
+msgid "Add the selected item to a playlist"
 msgstr ""
 
 msgid "Add to playlist…"
 msgstr ""
 
+msgid "Add to ▾"
+msgstr ""
+
 msgid "After the queue is replaced:"
+msgstr ""
+
+msgid "Album"
 msgstr ""
 
 msgid "Album (for sorting)"
@@ -126,19 +97,13 @@ msgstr ""
 msgid "Album art:"
 msgstr ""
 
-msgid "Album artist (for sorting)"
-msgstr ""
-
 msgid "Album artist"
 msgstr ""
 
-msgid "Album"
+msgid "Album artist (for sorting)"
 msgstr ""
 
 msgid "Albums"
-msgstr ""
-
-msgid "and"
 msgstr ""
 
 msgid "Append selection to queue"
@@ -162,10 +127,10 @@ msgstr ""
 msgid "Are you sure you want to delete stream \"%s\"?"
 msgstr ""
 
-msgid "Artist (for sorting)"
+msgid "Artist"
 msgstr ""
 
-msgid "Artist"
+msgid "Artist (for sorting)"
 msgstr ""
 
 msgid "Artists"
@@ -186,10 +151,10 @@ msgstr ""
 msgid "Choose outputs MPD should use for playback."
 msgstr ""
 
-msgid "Clear the play queue"
+msgid "Clear"
 msgstr ""
 
-msgid "Clear"
+msgid "Clear the play queue"
 msgstr ""
 
 msgid "Columns"
@@ -204,16 +169,16 @@ msgstr ""
 msgid "Conductor"
 msgstr ""
 
-msgid "Connecting to MPD…"
-msgstr ""
-
 msgid "Connect to MPD"
 msgstr ""
 
-msgid "Consume mode"
+msgid "Connecting to MPD…"
 msgstr ""
 
 msgid "Consume"
+msgstr ""
+
+msgid "Consume mode"
 msgstr ""
 
 msgid "Current track time"
@@ -225,13 +190,13 @@ msgstr ""
 msgid "Daemon version:"
 msgstr ""
 
-msgid "days"
-msgstr ""
-
 msgid "Decoder plugins"
 msgstr ""
 
 msgid "Default action (set in Preferences)"
+msgstr ""
+
+msgid "Delete"
 msgstr ""
 
 msgid "Delete playlist"
@@ -249,16 +214,13 @@ msgstr ""
 msgid "Delete the selected stream"
 msgstr ""
 
-msgid "Delete"
-msgstr ""
-
 msgid "Descending"
 msgstr ""
 
-msgid "Directory and file name"
+msgid "Directory"
 msgstr ""
 
-msgid "Directory"
+msgid "Directory and file name"
 msgstr ""
 
 msgid "Disc"
@@ -267,10 +229,10 @@ msgstr ""
 msgid "Disconnect from MPD"
 msgstr ""
 
-msgid "Edit the selected stream"
+msgid "Edit"
 msgstr ""
 
-msgid "Edit"
+msgid "Edit the selected stream"
 msgstr ""
 
 msgid "Everywhere"
@@ -351,13 +313,13 @@ msgstr ""
 msgid "Failed to update the library"
 msgstr ""
 
+msgid "File"
+msgstr ""
+
 msgid "File name"
 msgstr ""
 
 msgid "File path"
-msgstr ""
-
-msgid "File"
 msgstr ""
 
 msgid "Files"
@@ -414,7 +376,16 @@ msgstr ""
 msgid "Listening time:"
 msgstr ""
 
-msgid "more verbose logging"
+msgid "MPD Information"
+msgstr ""
+
+msgid "MPD Outputs"
+msgstr ""
+
+msgid "MPD _information…"
+msgstr ""
+
+msgid "MPD _outputs…"
 msgstr ""
 
 msgid "Move down"
@@ -429,18 +400,6 @@ msgstr ""
 msgid "Move up"
 msgstr ""
 
-msgid "MPD _information…"
-msgstr ""
-
-msgid "MPD _outputs…"
-msgstr ""
-
-msgid "MPD Information"
-msgstr ""
-
-msgid "MPD Outputs"
-msgstr ""
-
 msgid "Name"
 msgstr ""
 
@@ -450,10 +409,10 @@ msgstr ""
 msgid "New playlist name"
 msgstr ""
 
-msgid "Next track"
+msgid "Next"
 msgstr ""
 
-msgid "Next"
+msgid "Next track"
 msgstr ""
 
 msgid "No items"
@@ -486,9 +445,6 @@ msgstr ""
 msgid "On double click / Enter on a track:"
 msgstr ""
 
-msgid "one day"
-msgstr ""
-
 msgid "One track"
 msgstr ""
 
@@ -519,13 +475,10 @@ msgstr ""
 msgid "Play/Pause"
 msgstr ""
 
-msgid "Player title template error, check log"
-msgstr ""
-
 msgid "Player"
 msgstr ""
 
-msgid "playing time %s"
+msgid "Player title template error, check log"
 msgstr ""
 
 msgid "Playlists"
@@ -537,16 +490,16 @@ msgstr ""
 msgid "Preferences"
 msgstr ""
 
-msgid "Previous track"
-msgstr ""
-
 msgid "Previous"
 msgstr ""
 
-msgid "Queue is empty"
+msgid "Previous track"
 msgstr ""
 
 msgid "Queue"
+msgstr ""
+
+msgid "Queue is empty"
 msgstr ""
 
 msgid "Quit"
@@ -564,19 +517,19 @@ msgstr ""
 msgid "Remove selected track(s) from the queue"
 msgstr ""
 
+msgid "Rename"
+msgstr ""
+
 msgid "Rename playlist"
 msgstr ""
 
 msgid "Rename the selected item"
 msgstr ""
 
-msgid "Rename"
+msgid "Repeat"
 msgstr ""
 
 msgid "Repeat mode"
-msgstr ""
-
-msgid "Repeat"
 msgstr ""
 
 msgid "Replace playlist"
@@ -606,10 +559,10 @@ msgstr ""
 msgid "Save ▾"
 msgstr ""
 
-msgid "Search the library"
+msgid "Search"
 msgstr ""
 
-msgid "Search"
+msgid "Search the library"
 msgstr ""
 
 msgid "Search…"
@@ -642,13 +595,13 @@ msgstr ""
 msgid "Show toolbar"
 msgstr ""
 
+msgid "Shuffle"
+msgstr ""
+
 msgid "Shuffle mode"
 msgstr ""
 
 msgid "Shuffle the queue"
-msgstr ""
-
-msgid "Shuffle"
 msgstr ""
 
 msgid "Sort queue by"
@@ -663,19 +616,19 @@ msgstr ""
 msgid "Start playback"
 msgstr ""
 
+msgid "Stop"
+msgstr ""
+
 msgid "Stop playback"
 msgstr ""
 
-msgid "Stop"
+msgid "Stream URI:"
 msgstr ""
 
 msgid "Stream name"
 msgstr ""
 
 msgid "Stream name:"
-msgstr ""
-
-msgid "Stream URI:"
 msgstr ""
 
 msgid "Streams"
@@ -696,6 +649,9 @@ msgstr ""
 msgid "Template error"
 msgstr ""
 
+msgid "The queue has changed. Please check the selection and try again."
+msgstr ""
+
 msgid "Title"
 msgstr ""
 
@@ -714,6 +670,9 @@ msgstr ""
 msgid "Total playing time:"
 msgstr ""
 
+msgid "Track"
+msgstr ""
+
 msgid "Track attribute(s) to search"
 msgstr ""
 
@@ -723,13 +682,10 @@ msgstr ""
 msgid "Track number"
 msgstr ""
 
-msgid "Track title template:"
-msgstr ""
-
 msgid "Track title"
 msgstr ""
 
-msgid "Track"
+msgid "Track title template:"
 msgstr ""
 
 msgid "Unix socket"
@@ -765,12 +721,6 @@ msgstr ""
 msgid "Update ▾"
 msgstr ""
 
-msgid "updating database…"
-msgstr ""
-
-msgid "verbose logging"
-msgstr ""
-
 msgid "Work"
 msgstr ""
 
@@ -781,4 +731,57 @@ msgid "Year"
 msgstr ""
 
 msgid "Ymuse version %s; %s; released %s"
+msgstr ""
+
+msgid "_About…"
+msgstr ""
+
+msgid "_Connect to MPD"
+msgstr ""
+
+msgid "_Disconnect from MPD"
+msgstr ""
+
+msgid "_Keyboard shortcuts…"
+msgstr ""
+
+msgid "_Preferences…"
+msgstr ""
+
+msgid "_Quit"
+msgstr ""
+
+msgid "and"
+msgstr ""
+
+msgid "days"
+msgstr ""
+
+msgid "more verbose logging"
+msgstr ""
+
+msgid "one day"
+msgstr ""
+
+msgid "playing time %s"
+msgstr ""
+
+msgid "updating database…"
+msgstr ""
+
+msgid "verbose logging"
+msgstr ""
+
+msgid ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
+"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | default \"(unknown album)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"File <big><b>{{ .file | basename }}</b></big>\n"
+"from <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(no track)</i>\n"
+"{{- end -}}\n"
 msgstr ""

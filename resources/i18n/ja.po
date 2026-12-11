@@ -17,33 +17,6 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "Language: ja\n"
 
-msgid ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
-"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
-"default \"(unknown album)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"File <big><b>{{ .file | basename }}</b></big>\n"
-"from <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(no track)</i>\n"
-"{{- end -}}\n"
-msgstr ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(不明なタイトル)\" }}</b></big>\n"
-"by <b>{{ .Artist | default \"(不明なアーティスト)\" }}</b> from <b>{{ ."
-"Album | default \"(不明なアルバム)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"File <big><b>{{ .file | basename }}</b></big>\n"
-"from <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(トラックがありません)</i>\n"
-"{{- end -}}\n"
-
 msgid "#"
 msgstr "トラック番号"
 
@@ -59,6 +32,9 @@ msgstr "%d個のトラックが表示されています"
 msgid "%d tracks"
 msgstr "%d個のトラック"
 
+msgid "(Re)connect to MPD"
+msgstr "MPDサーバに(再)接続する"
+
 msgid "(leave empty for localhost)"
 msgstr "(空欄の場合はlocalhostと見なされます)"
 
@@ -68,9 +44,6 @@ msgstr "限定された%d個の選択されたアイテム"
 
 msgid "(new playlist)"
 msgstr "(新しいプレイリスト)"
-
-msgid "(Re)connect to MPD"
-msgstr "MPDサーバに(再)接続する"
 
 msgid "(unknown)"
 msgstr "(不明)"
@@ -90,52 +63,31 @@ msgstr "<b>プレイリスト</b>"
 msgid "<b>Streams</b>"
 msgstr "<b>ラジオ配信</b>"
 
-msgid "_About…"
-msgstr "ymuseについて"
-
-msgid "_Connect to MPD"
-msgstr "MPDサーバと接続する"
-
-msgid "_Disconnect from MPD"
-msgstr "MPDサーバから切断する"
-
-msgid "_Keyboard shortcuts…"
-msgstr "キーボードショートカット"
-
-msgid "_Preferences…"
-msgstr "設定"
-
-msgid "_Quit"
-msgstr "終了する"
-
 msgid "About"
 msgstr "このソフトウェアについて"
+
+msgid "Add"
+msgstr "追加"
 
 msgid "Add a new stream"
 msgstr "新しいラジオ配信を追加"
 
-msgid "Add"
-msgstr "追加"
+msgid "Album"
+msgstr "アルバム"
 
 #, fuzzy
 msgid "Album (for sorting)"
 msgstr "アルバム（並び換え用）"
 
+msgid "Album artist"
+msgstr "アルバムアーティスト"
+
 #, fuzzy
 msgid "Album artist (for sorting)"
 msgstr "アルバムアーティスト（並び換え用）"
 
-msgid "Album artist"
-msgstr "アルバムアーティスト"
-
-msgid "Album"
-msgstr "アルバム"
-
 msgid "Albums"
 msgstr "アルバム"
-
-msgid "and"
-msgstr ""
 
 msgid "Append to the queue"
 msgstr "キューの末尾に追加する"
@@ -155,12 +107,12 @@ msgstr "プレイリスト\"%s\"を削除してもよろしいですか？"
 msgid "Are you sure you want to delete stream \"%s\"?"
 msgstr "配信\"%s\"を削除してもよろしいですか？"
 
+msgid "Artist"
+msgstr "アーティスト"
+
 #, fuzzy
 msgid "Artist (for sorting)"
 msgstr "アーティスト（並び換え用）"
-
-msgid "Artist"
-msgstr "アーティスト"
 
 msgid "Artists"
 msgstr "アーティスト"
@@ -174,10 +126,10 @@ msgstr "起動時に自動で接続する"
 msgid "Automatically reconnect"
 msgstr "自動的に再接続する"
 
-msgid "Clear the play queue"
+msgid "Clear"
 msgstr "キューを消去する"
 
-msgid "Clear"
+msgid "Clear the play queue"
 msgstr "キューを消去する"
 
 msgid "Columns"
@@ -192,17 +144,17 @@ msgstr "作曲者"
 msgid "Conductor"
 msgstr "指揮者"
 
-msgid "Connecting to MPD…"
-msgstr "MPDサーバに接続しています……"
-
 msgid "Connect to MPD"
 msgstr "MPDサーバと接続する"
 
-msgid "Consume mode"
-msgstr "コンシュームモード（再生が終わったトラックを都度キューから削除する）"
+msgid "Connecting to MPD…"
+msgstr "MPDサーバに接続しています……"
 
 msgid "Consume"
 msgstr "コンシューム"
+
+msgid "Consume mode"
+msgstr "コンシュームモード（再生が終わったトラックを都度キューから削除する）"
 
 msgid "Current track time"
 msgstr "再生中のトラックの再生時間"
@@ -213,8 +165,8 @@ msgstr "MPDサーバの起動時間:"
 msgid "Daemon version:"
 msgstr "MPDサーバのバージョン:"
 
-msgid "days"
-msgstr "日"
+msgid "Delete"
+msgstr "削除"
 
 msgid "Delete playlist"
 msgstr "プレイリストを削除する"
@@ -231,17 +183,14 @@ msgstr "選択したファイルを削除する"
 msgid "Delete the selected stream"
 msgstr "選択したラジオ配信を削除する"
 
-msgid "Delete"
-msgstr "削除"
-
 msgid "Descending"
 msgstr "降順"
 
-msgid "Directory and file name"
-msgstr "ディレクトリとファイル名"
-
 msgid "Directory"
 msgstr "ディレクトリ"
+
+msgid "Directory and file name"
+msgstr "ディレクトリとファイル名"
 
 msgid "Disc"
 msgstr "ディスク"
@@ -249,11 +198,11 @@ msgstr "ディスク"
 msgid "Disconnect from MPD"
 msgstr "MPDサーバから切断する"
 
-msgid "Edit the selected stream"
-msgstr "選択されたラジオ配信の項目を編集する"
-
 msgid "Edit"
 msgstr "編集"
+
+msgid "Edit the selected stream"
+msgstr "選択されたラジオ配信の項目を編集する"
 
 msgid "Everywhere"
 msgstr "指定なし"
@@ -318,14 +267,14 @@ msgstr "リピート／シングルモードの切り替えに失敗"
 msgid "Failed to update the library"
 msgstr "音楽ライブラリを更新できませんでした"
 
+msgid "File"
+msgstr "ファイル"
+
 msgid "File name"
 msgstr "ファイル名"
 
 msgid "File path"
 msgstr "ファイルパス"
-
-msgid "File"
-msgstr "ファイル"
 
 msgid "Files"
 msgstr "ファイル"
@@ -377,8 +326,11 @@ msgstr "ライブラリ"
 msgid "Listening time:"
 msgstr "聴いた時間:"
 
-msgid "more verbose logging"
-msgstr "もっと詳細なログ"
+msgid "MPD Information"
+msgstr "MPDサーバの情報"
+
+msgid "MPD _information…"
+msgstr "MPDサーバの情報"
 
 msgid "Move down"
 msgstr "下へ移動する"
@@ -392,23 +344,17 @@ msgstr "選択されたカラムを上へ移動する"
 msgid "Move up"
 msgstr "上へ移動する"
 
-msgid "MPD _information…"
-msgstr "MPDサーバの情報"
-
-msgid "MPD Information"
-msgstr "MPDサーバの情報"
-
 msgid "Name"
 msgstr "名前"
 
 msgid "New playlist name"
 msgstr "新しいプレイリストの名前"
 
-msgid "Next track"
-msgstr "次のトラック"
-
 msgid "Next"
 msgstr "次"
+
+msgid "Next track"
+msgstr "次のトラック"
 
 msgid "No items"
 msgstr "アイテムがありません"
@@ -440,9 +386,6 @@ msgstr "ラジオ配信が選択された状態でEnterキー/ダブルクリッ
 msgid "On double click / Enter on a track:"
 msgstr "トラックが選択された状態でEnterキー/ダブルクリックを押したとき:"
 
-msgid "one day"
-msgstr "1日"
-
 msgid "One track"
 msgstr "1個のトラック"
 
@@ -468,15 +411,12 @@ msgstr "選択されているトラックを再生する"
 msgid "Play/Pause"
 msgstr "再生/一時停止"
 
-msgid "Player title template error, check log"
-msgstr ""
-"プレーヤタイトルのテンプレートに問題があります。ログを確認してください"
-
 msgid "Player"
 msgstr "プレーヤ"
 
-msgid "playing time %s"
-msgstr "再生時間 %s"
+msgid "Player title template error, check log"
+msgstr ""
+"プレーヤタイトルのテンプレートに問題があります。ログを確認してください"
 
 msgid "Playlists"
 msgstr "プレイリスト"
@@ -487,17 +427,17 @@ msgstr "ポート:"
 msgid "Preferences"
 msgstr "設定"
 
-msgid "Previous track"
-msgstr "前のトラック"
-
 msgid "Previous"
 msgstr "前"
 
-msgid "Queue is empty"
-msgstr "キューが空です"
+msgid "Previous track"
+msgstr "前のトラック"
 
 msgid "Queue"
 msgstr "キュー"
+
+msgid "Queue is empty"
+msgstr "キューが空です"
 
 msgid "Quit"
 msgstr "終了"
@@ -514,20 +454,20 @@ msgstr "公開日時: %s"
 msgid "Remove selected track(s) from the queue"
 msgstr "選択したトラックをキューから削除する"
 
+msgid "Rename"
+msgstr "名前を変更する"
+
 msgid "Rename playlist"
 msgstr "プレイリストの名前を変更する"
 
 msgid "Rename the selected item"
 msgstr "選択されたアイテムの名前を変更する"
 
-msgid "Rename"
-msgstr "名前を変更する"
+msgid "Repeat"
+msgstr "リピート"
 
 msgid "Repeat mode"
 msgstr "リピートモード"
-
-msgid "Repeat"
-msgstr "リピート"
 
 msgid "Replace playlist"
 msgstr "プレイリストを置き替える"
@@ -553,11 +493,11 @@ msgstr "プレイリストとしてキューを保存する"
 msgid "Save ▾"
 msgstr "保存 ▾"
 
-msgid "Search the library"
-msgstr "ライブラリを検索する"
-
 msgid "Search"
 msgstr "検索"
+
+msgid "Search the library"
+msgstr "ライブラリを検索する"
 
 msgid "Search…"
 msgstr "検索する"
@@ -565,14 +505,14 @@ msgstr "検索する"
 msgid "Select columns to display in the play queue, and their order."
 msgstr "選択されたカラムがキューに表示され、整列させることができます。"
 
+msgid "Shuffle"
+msgstr "シャッフル"
+
 msgid "Shuffle mode"
 msgstr "シャッフルモード"
 
 msgid "Shuffle the queue"
 msgstr "キューをシャッフルする"
-
-msgid "Shuffle"
-msgstr "シャッフル"
 
 msgid "Sort queue by"
 msgstr "整列する項目"
@@ -583,20 +523,20 @@ msgstr "キューを整列する"
 msgid "Sort ▾"
 msgstr "整列 ▾"
 
+msgid "Stop"
+msgstr "停止する"
+
 msgid "Stop playback"
 msgstr "停止"
 
-msgid "Stop"
-msgstr "停止する"
+msgid "Stream URI:"
+msgstr "配信URI:"
 
 msgid "Stream name"
 msgstr "ラジオ配信名"
 
 msgid "Stream name:"
 msgstr "ラジオ配信名:"
-
-msgid "Stream URI:"
-msgstr "配信URI:"
 
 msgid "Streams"
 msgstr "ラジオ配信"
@@ -612,6 +552,9 @@ msgstr "ラジオ配信タブへ切り替え"
 
 msgid "Template error"
 msgstr "テンプレートエラー"
+
+msgid "The queue has changed. Please check the selection and try again."
+msgstr "キューが変更されました。選択内容を確認して、もう一度やり直してください。"
 
 msgid "Title"
 msgstr "タイトル"
@@ -631,6 +574,9 @@ msgstr "リピートモードを切り替える"
 msgid "Total playing time:"
 msgstr "合計再生時間:"
 
+msgid "Track"
+msgstr "トラック"
+
 msgid "Track attribute(s) to search"
 msgstr "要素を指定する"
 
@@ -640,14 +586,11 @@ msgstr "トラックの長さ"
 msgid "Track number"
 msgstr "トラック番号"
 
-msgid "Track title template:"
-msgstr "トラックタイトルのテンプレート:"
-
 msgid "Track title"
 msgstr "トラックタイトル"
 
-msgid "Track"
-msgstr "トラック"
+msgid "Track title template:"
+msgstr "トラックタイトルのテンプレート:"
 
 msgid "Unnamed"
 msgstr "名前のない"
@@ -679,12 +622,6 @@ msgstr "編集されていないファイルを含む、選択されたアイテ
 msgid "Update ▾"
 msgstr "更新▾"
 
-msgid "updating database…"
-msgstr "データベースを更新しています……"
-
-msgid "verbose logging"
-msgstr "詳細なログ"
-
 msgid "Work"
 msgstr "作品"
 
@@ -693,3 +630,69 @@ msgstr "年代"
 
 msgid "Ymuse version %s; %s; released %s"
 msgstr "Ymuse バージョン %s; %s;  %s にリリースされました"
+
+msgid "_About…"
+msgstr "ymuseについて"
+
+msgid "_Connect to MPD"
+msgstr "MPDサーバと接続する"
+
+msgid "_Disconnect from MPD"
+msgstr "MPDサーバから切断する"
+
+msgid "_Keyboard shortcuts…"
+msgstr "キーボードショートカット"
+
+msgid "_Preferences…"
+msgstr "設定"
+
+msgid "_Quit"
+msgstr "終了する"
+
+msgid "and"
+msgstr ""
+
+msgid "days"
+msgstr "日"
+
+msgid "more verbose logging"
+msgstr "もっと詳細なログ"
+
+msgid "one day"
+msgstr "1日"
+
+msgid "playing time %s"
+msgstr "再生時間 %s"
+
+msgid "updating database…"
+msgstr "データベースを更新しています……"
+
+msgid "verbose logging"
+msgstr "詳細なログ"
+
+msgid ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
+"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
+"default \"(unknown album)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"File <big><b>{{ .file | basename }}</b></big>\n"
+"from <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(no track)</i>\n"
+"{{- end -}}\n"
+msgstr ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(不明なタイトル)\" }}</b></big>\n"
+"by <b>{{ .Artist | default \"(不明なアーティスト)\" }}</b> from <b>{{ ."
+"Album | default \"(不明なアルバム)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"File <big><b>{{ .file | basename }}</b></big>\n"
+"from <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(トラックがありません)</i>\n"
+"{{- end -}}\n"

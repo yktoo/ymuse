@@ -17,6 +17,7 @@ package player
 
 import (
 	"fmt"
+	"html"
 	"strconv"
 
 	"github.com/gotk3/gotk3/glib"
@@ -34,8 +35,9 @@ type OutputsDialog struct {
 	connector *Connector
 }
 
-// ShowOutputsDialog creates, shows and disposes of an Outputs dialog instance
-func ShowOutputsDialog(parent gtk.IWindow, c *Connector) {
+// ShowOutputsDialog creates, shows and disposes of an Outputs dialog instance. onShowHide is called with the dialog
+// before it's shown, and with nil once it's closed, so that the caller can refresh it meanwhile
+func ShowOutputsDialog(parent gtk.IWindow, c *Connector, onShowHide func(d *OutputsDialog)) {
 	// Create the dialog
 	d := &OutputsDialog{
 		connector: c,
@@ -61,7 +63,20 @@ func ShowOutputsDialog(parent gtk.IWindow, c *Connector) {
 	builder.ConnectSignals(d.signalHandlers())
 
 	// Run the dialog
+	onShowHide(d)
+	defer onShowHide(nil)
 	d.OutputsDialog.Run()
+}
+
+// refresh repopulates the Outputs list box, after the outputs have changed in MPD
+func (d *OutputsDialog) refresh() {
+	util.ClearChildren(d.OutputsListBox.Container)
+	d.populateOutputs()
+}
+
+// outputLabel returns the Pango markup labelling an output in the list
+func outputLabel(a mpd.Attrs) string {
+	return fmt.Sprintf("%s <i>(%s)</i>", html.EscapeString(a["outputname"]), html.EscapeString(a["plugin"]))
 }
 
 // signalHandlers returns the callbacks for the signal handler names used in outputs.glade
@@ -113,8 +128,7 @@ func (d *OutputsDialog) populateOutputs() {
 		})
 
 		// Add a new list box row
-		text := fmt.Sprintf("%s <i>(%s)</i>", a["outputname"], a["plugin"])
-		if _, _, err := util.NewListBoxRow(d.OutputsListBox, true, text, "", "", sw); errCheck(err, "NewListBoxRow() failed") {
+		if _, _, err := util.NewListBoxRow(d.OutputsListBox, true, outputLabel(a), "", "", sw); errCheck(err, "NewListBoxRow() failed") {
 			return
 		}
 	}

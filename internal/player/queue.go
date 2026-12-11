@@ -18,6 +18,7 @@ package player
 // Pure queue logic, kept apart from the widgets in main-window.go so it can be unit-tested
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -126,4 +127,60 @@ func sortQueueTracks(attrs []mpd.Attrs, attr *config.MpdTrackAttribute, descendi
 		}
 		return a < b
 	})
+}
+
+// reorderTarget returns the queue position to move the track at oldPos to, after its row was dropped at dropPos in a
+// list store holding rowCount rows. A drop adds a copy of the row before the original is removed, so rowCount is one
+// more than the number of tracks. move is false when the track stays where it is
+func reorderTarget(oldPos, dropPos, rowCount int) (newPos int, move bool) {
+	switch {
+	// Dropped beyond the last track: move to the end
+	case dropPos >= rowCount-1:
+		newPos = rowCount - 2
+
+	// Dropped further down: the track first disappears from oldPos, so everything after it shifts up by one
+	case dropPos > oldPos:
+		newPos = dropPos - 1
+
+	default:
+		newPos = dropPos
+	}
+	return newPos, newPos != oldPos && newPos >= 0
+}
+
+// errQueueChanged is returned by queueSavePlan when the selection refers to tracks the queue no longer has
+var errQueueChanged = errors.New("the queue has changed")
+
+// playlistCommand is a stored playlist command for saving the queue: remove the playlist, save the whole queue into
+// it, or add a track to it
+type playlistCommand struct {
+	op  string // "rm", "save" or "playlistadd"
+	uri string // The track to add, for playlistadd
+}
+
+// queueSavePlan returns the commands that save the queue into a stored playlist. queue is the queue as MPD has it now;
+// selected holds the positions of the tracks selected in the UI, used when selOnly is set. An existing playlist
+// (isNew false) is replaced if replace is set, otherwise appended to. It returns errQueueChanged if a selected position
+// is beyond the queue, which happens when the queue has shrunk since the UI showed it
+func queueSavePlan(queue []mpd.Attrs, selected []int, isNew, replace, selOnly bool) ([]playlistCommand, error) {
+	var cmds []playlistCommand
+	if !isNew && replace {
+		cmds = append(cmds, playlistCommand{op: "rm"})
+	}
+	switch {
+	case selOnly:
+		for _, idx := range selected {
+			if idx < 0 || idx >= len(queue) {
+				return nil, errQueueChanged
+			}
+			cmds = append(cmds, playlistCommand{op: "playlistadd", uri: queue[idx]["file"]})
+		}
+	case replace:
+		cmds = append(cmds, playlistCommand{op: "save"})
+	default:
+		for _, a := range queue {
+			cmds = append(cmds, playlistCommand{op: "playlistadd", uri: a["file"]})
+		}
+	}
+	return cmds, nil
 }

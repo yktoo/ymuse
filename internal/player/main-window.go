@@ -45,6 +45,8 @@ type MainWindow struct {
 	normalDim config.Dimensions // Last known window position and size while not maximized
 	dbusConn  *dbus.Conn        // DBus connection
 
+	outputsDialog *OutputsDialog // Outputs dialog while shown, to refresh it when outputs change
+
 	// Control widgets
 	AppWindow              *gtk.ApplicationWindow // Main window
 	MainStack              *gtk.Stack
@@ -332,22 +334,25 @@ func (w *MainWindow) onConnectorHeartbeat() {
 func (w *MainWindow) onConnectorSubsystemChange(subsystem string) {
 	log.Debugf("onSubsystemChange(%v)", subsystem)
 	w.whenMapped(func() {
-		switch subsystem {
-		case "database", "update":
+		_, browsingPlaylists := w.libPath.Last().(*PlaylistsLibElement)
+		u := subsystemUpdates(subsystem, browsingPlaylists)
+		if u.library {
 			w.updateLibrary()
-		case "mixer":
+		}
+		if u.volume {
 			w.updateVolume()
-		case "options":
+		}
+		if u.options {
 			w.updateOptions()
-		case "player":
-			w.updatePlayer()
-		case "playlist":
+		}
+		if u.queue {
 			w.updateQueue()
+		}
+		if u.player {
 			w.updatePlayer()
-		case "stored_playlist":
-			if _, ok := w.libPath.Last().(*PlaylistsLibElement); ok {
-				w.updateLibrary()
-			}
+		}
+		if u.outputs && w.outputsDialog != nil {
+			w.outputsDialog.refresh()
 		}
 	})
 }
@@ -577,25 +582,15 @@ func (w *MainWindow) onQueueReorder(self *gtk.ListStore, path *gtk.TreePath, ite
 		return
 	}
 
-	// Fetch the new position
-	var newPos int
-	if newIdx := path.GetIndices(); len(newIdx) == 0 {
+	// Fetch the drop position
+	newIdx := path.GetIndices()
+	if len(newIdx) == 0 {
 		err = errors.New("invalid new position")
 		return
-
-	} else if newPos = newIdx[0]; newPos == oldPos {
-		// No position change
-		return
 	}
-
-	// When dragged beyond the last item, move to the end of the list
-	if cnt := self.IterNChildren(nil); cnt > 0 && newPos >= cnt-1 {
-		newPos = cnt - 2
-
-		// When dragging an item down, the new index must be decremented, because the item will first disappear at the
-		// oldPos
-	} else if newPos > oldPos {
-		newPos--
+	newPos, move := reorderTarget(oldPos, newIdx[0], self.IterNChildren(nil))
+	if !move {
+		return
 	}
 
 	// Move the track to the new position
@@ -1638,32 +1633,27 @@ func (w *MainWindow) queueSaveApply(replace bool) {
 			return
 		}
 
-		// Begin a command list
+		// Work out the commands. The selection may be stale, if the queue has shrunk meanwhile
+		var plan []playlistCommand
+		if plan, err = queueSavePlan(attrs, selIndices, isNew, replace, selOnly); errors.Is(err, errQueueChanged) {
+			err = errors.New(glib.Local("The queue has changed. Please check the selection and try again."))
+		}
+		if err != nil {
+			return
+		}
+
+		// Execute them in a single command list
 		commands := client.BeginCommandList()
-
-		// If replacing an existing playlist, remove it first
-		if !isNew && replace {
-			commands.PlaylistRemove(name)
-		}
-
-		// If adding selection only
-		if selOnly {
-			for _, idx := range selIndices {
-				commands.PlaylistAdd(name, attrs[idx]["file"])
-			}
-
-		} else if replace {
-			// Save the entire queue
-			commands.PlaylistSave(name)
-
-		} else {
-			// Append the entire queue
-			for _, a := range attrs {
-				commands.PlaylistAdd(name, a["file"])
+		for _, c := range plan {
+			switch c.op {
+			case "rm":
+				commands.PlaylistRemove(name)
+			case "save":
+				commands.PlaylistSave(name)
+			case "playlistadd":
+				commands.PlaylistAdd(name, c.uri)
 			}
 		}
-
-		// Execute the command list
 		err = commands.End()
 	})
 
@@ -1874,7 +1864,7 @@ type mpdInfoDialog struct {
 
 // showOutputs shows the Outputs dialog
 func (w *MainWindow) showOutputs() {
-	ShowOutputsDialog(w.AppWindow, w.connector)
+	ShowOutputsDialog(w.AppWindow, w.connector, func(d *OutputsDialog) { w.outputsDialog = d })
 }
 
 // showPreferences shows the Preferences dialog
@@ -2224,8 +2214,6 @@ func (w *MainWindow) updateOptions() {
 func (w *MainWindow) updatePlayer() {
 	connected, connecting := w.connector.ConnectStatus()
 	status := w.connector.Status()
-	playing := false
-	stopped := false
 	var statusHTML string
 	var err error
 	curURI := ""
@@ -2265,14 +2253,9 @@ func (w *MainWindow) updatePlayer() {
 		}
 
 		// Update play/pause button's appearance
-		switch status["state"] {
-		case "play":
+		if status["state"] == "play" {
 			w.PlayPauseButton.SetIconName("ymuse-pause-symbolic")
-			playing = true
-		case "stop":
-			stopped = true
-			fallthrough
-		default:
+		} else {
 			w.PlayPauseButton.SetIconName("ymuse-play-symbolic")
 		}
 
@@ -2295,16 +2278,17 @@ func (w *MainWindow) updatePlayer() {
 	// Highlight and scroll the tree to the currently played item
 	w.updateQueueNowPlaying()
 
-	// Enable or disable player actions based on the connection status
-	w.aPlayerPrevious.SetEnabled(connected && !stopped)
-	w.aPlayerStop.SetEnabled(connected)
-	w.aPlayerPlayPause.SetEnabled(connected)
-	w.aPlayerNext.SetEnabled(connected && !stopped)
-	w.aPlayerSeekBackward.SetEnabled(playing)
-	w.aPlayerSeekForward.SetEnabled(playing)
-	w.aPlayerRandom.SetEnabled(connected)
-	w.aPlayerRepeat.SetEnabled(connected)
-	w.aPlayerConsume.SetEnabled(connected)
+	// Enable or disable player actions based on the connection status and player state
+	actions := playerActionsFor(connected, status["state"])
+	w.aPlayerPrevious.SetEnabled(actions.previous)
+	w.aPlayerStop.SetEnabled(actions.stop)
+	w.aPlayerPlayPause.SetEnabled(actions.playPause)
+	w.aPlayerNext.SetEnabled(actions.next)
+	w.aPlayerSeekBackward.SetEnabled(actions.seek)
+	w.aPlayerSeekForward.SetEnabled(actions.seek)
+	w.aPlayerRandom.SetEnabled(actions.options)
+	w.aPlayerRepeat.SetEnabled(actions.options)
+	w.aPlayerConsume.SetEnabled(actions.options)
 
 	// Update the seek bar
 	w.updatePlayerSeekBar()
@@ -2389,44 +2373,24 @@ func (w *MainWindow) updatePlayerAlbumArt(uri string) {
 
 // updatePlayerSeekBar updates the seek bar position and status
 func (w *MainWindow) updatePlayerSeekBar() {
-	seekPos := ""
-	var trackLen, trackPos float64
+	var bar seekBar
 
 	// If the user is dragging the slider manually
 	if w.playPosUpdating {
-		trackLen, trackPos = w.PlayPositionAdjustment.GetUpper(), w.PlayPositionAdjustment.GetValue()
+		bar = seekBar{length: w.PlayPositionAdjustment.GetUpper(), position: w.PlayPositionAdjustment.GetValue()}
 
 	} else {
-		// The update comes from MPD: adjust the seek bar position if there's a connection
-		trackStart := -1.0
-		trackLen, trackPos = -1.0, -1.0
-		if connected, _ := w.connector.ConnectStatus(); connected {
-			// Fetch current player position and track length
-			status := w.connector.Status()
-			trackLen = util.ParseFloatDef(status["duration"], -1)
-			trackPos = util.ParseFloatDef(status["elapsed"], -1)
-		}
-
-		// If not seekable, remove the slider
-		if trackPos >= 0 && trackLen >= trackPos {
-			trackStart = 0
-		}
-		w.PlayPositionScale.SetSensitive(trackStart == 0)
-
-		// Enable the seek bar based on status and position it
-		w.PlayPositionAdjustment.SetLower(trackStart)
-		w.PlayPositionAdjustment.SetUpper(trackLen)
-		w.PlayPositionAdjustment.SetValue(trackPos)
+		// The update comes from MPD: take the position from its status, and disable the slider if not seekable
+		connected, _ := w.connector.ConnectStatus()
+		bar = seekBarFor(connected, w.connector.Status())
+		w.PlayPositionScale.SetSensitive(bar.seekable())
+		w.PlayPositionAdjustment.SetLower(bar.lower())
+		w.PlayPositionAdjustment.SetUpper(bar.length)
+		w.PlayPositionAdjustment.SetValue(bar.position)
 	}
 
 	// Update position text
-	if trackPos >= 0 {
-		seekPos = fmt.Sprintf("<big>%s</big>", util.FormatSeconds(trackPos))
-		if trackLen >= trackPos {
-			seekPos += " / " + util.FormatSeconds(trackLen)
-		}
-	}
-	w.PositionLabel.SetMarkup(seekPos)
+	w.PositionLabel.SetMarkup(bar.markup())
 }
 
 // updateQueue updates the current play queue contents

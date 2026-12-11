@@ -17,12 +17,13 @@ package player
 
 import (
 	"fmt"
+	"sync"
+	"time"
+
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/yktoo/ymuse/internal/config"
 	"github.com/yktoo/ymuse/internal/util"
-	"sync"
-	"time"
 )
 
 type queueCol struct {
@@ -230,20 +231,11 @@ func (d *PrefsDialog) moveSelectedColumnRow(up bool) {
 		return
 	}
 
-	// Get the row's index in the list
-	index := row.GetIndex()
-	if index < 0 || (up && index == 0) || (!up && index >= len(d.queueColumns)-1) {
+	// Reorder the elements in the queue columns slice
+	index := moveColumn(d.queueColumns, row.GetIndex(), up)
+	if index < 0 {
 		return
 	}
-
-	// Reorder the elements in the queue columns slice
-	prevIndex := index
-	if up {
-		index--
-	} else {
-		index++
-	}
-	d.queueColumns[index], d.queueColumns[prevIndex] = d.queueColumns[prevIndex], d.queueColumns[index]
 
 	// Remove and re-insert the row
 	d.ColumnsListBox.Remove(row)
@@ -262,16 +254,8 @@ func (d *PrefsDialog) moveSelectedColumnRow(up bool) {
 
 // notifyColumnsChanged updates queue tree view columns from the currently selected ones in the Columns list box
 func (d *PrefsDialog) notifyColumnsChanged() {
-	// Collect IDs of selected attributes
-	var colSpecs []config.ColumnSpec
-	for _, col := range d.queueColumns {
-		if col.selected {
-			colSpecs = append(colSpecs, config.ColumnSpec{ID: col.id, Width: col.width})
-		}
-	}
-
-	// Save the IDs in the config
-	config.GetConfig().QueueColumns = colSpecs
+	// Save the selected columns in the config
+	config.GetConfig().QueueColumns = selectedColumnSpecs(d.queueColumns)
 
 	// Notify the callback
 	d.onQueueColumnsChanged()
@@ -398,4 +382,29 @@ func (d *PrefsDialog) updateGeneralWidgets() {
 	d.MpdHostLabelRemark.SetVisible(tcp)
 	d.MpdPortSpinButton.SetVisible(tcp)
 	d.MpdPortLabel.SetVisible(tcp)
+}
+
+// moveColumn moves the column at index one place up or down in cols, and returns its new index. It returns -1,
+// leaving cols unchanged, if index is out of range or the column can't move further
+func moveColumn(cols []queueCol, index int, up bool) int {
+	to := index + 1
+	if up {
+		to = index - 1
+	}
+	if index < 0 || index >= len(cols) || to < 0 || to >= len(cols) {
+		return -1
+	}
+	cols[index], cols[to] = cols[to], cols[index]
+	return to
+}
+
+// selectedColumnSpecs returns the specs of the selected columns, in their order
+func selectedColumnSpecs(cols []queueCol) []config.ColumnSpec {
+	var specs []config.ColumnSpec
+	for _, col := range cols {
+		if col.selected {
+			specs = append(specs, config.ColumnSpec{ID: col.id, Width: col.width})
+		}
+	}
+	return specs
 }

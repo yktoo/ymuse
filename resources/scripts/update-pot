@@ -5,4 +5,4 @@ set -e
 
 root_dir="$(dirname "$(dirname "$(dirname "$(realpath "$0")")")")"
 
-find "$root_dir" -name '*.glade' | xargs xgettext --from-code=UTF-8 --join-existing --output="$root_dir/resources/i18n/ymuse.pot"
+find "$root_dir" -name '*.glade' | xargs xgettext --from-code=UTF-8 --join-existing --sort-output --no-location --no-wrap --output="$root_dir/resources/i18n/ymuse.pot"

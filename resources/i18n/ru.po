@@ -21,33 +21,6 @@ msgstr ""
 "X-Poedit-Basepath: ..\n"
 "X-Poedit-SearchPath-0: .\n"
 
-msgid ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
-"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
-"default \"(unknown album)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"File <big><b>{{ .file | basename }}</b></big>\n"
-"from <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(no track)</i>\n"
-"{{- end -}}\n"
-msgstr ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(неизвестное название)\" }}</b></big>\n"
-"Исполняет <b>{{ .Artist | default \"(неизвестно)\" }}</b> из альбома <b>{{ ."
-"Album | default \"(неизвестно)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"Файл <big><b>{{ .file | basename }}</b></big>\n"
-"из папки <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(нет трека)</i>\n"
-"{{- end -}}\n"
-
 msgid "#"
 msgstr "№"
 
@@ -63,6 +36,9 @@ msgstr "Отображается %d треков"
 msgid "%d tracks"
 msgstr "%d треков"
 
+msgid "(Re)connect to MPD"
+msgstr "(Пере)подключиться к MPD"
+
 msgid "(leave empty for localhost)"
 msgstr "(оставить пустым для localhost)"
 
@@ -72,20 +48,17 @@ msgstr "(ограниченная выборка из %d элементов)"
 msgid "(new playlist)"
 msgstr "(новый плейлист)"
 
-msgid "(Re)connect to MPD"
-msgstr "(Пере)подключиться к MPD"
-
 msgid "(unknown)"
 msgstr "(неизвестно)"
+
+msgid "<b><big>MPD Information</big></b>"
+msgstr "<b><big>Информация об MPD</big></b>"
 
 msgid "<b>Library</b>"
 msgstr "<b>Библиотека</b>"
 
 msgid "<b>MPD connection</b>"
 msgstr "<b>Подключение к MPD</b>"
-
-msgid "<b><big>MPD Information</big></b>"
-msgstr "<b><big>Информация об MPD</big></b>"
 
 msgid "<b>Player</b>"
 msgstr "<b>Плеер</b>"
@@ -99,44 +72,29 @@ msgstr "<b>Очередь</b>"
 msgid "<b>Streams</b>"
 msgstr "<b>Потоки</b>"
 
-msgid "_About…"
-msgstr "_О программе…"
-
-msgid "_Connect to MPD"
-msgstr "_Подключиться к MPD"
-
-msgid "_Disconnect from MPD"
-msgstr "Откл_ючиться от MPD"
-
-msgid "_Keyboard shortcuts…"
-msgstr "Горячие _клавиши…"
-
-msgid "_Preferences…"
-msgstr "_Настройки…"
-
-msgid "_Quit"
-msgstr "В_ыход"
-
 msgid "About"
 msgstr "О программе"
-
-msgid "Add a new stream"
-msgstr "Добавить новый поток"
 
 msgid "Add"
 msgstr "Добавить"
 
+msgid "Add a new stream"
+msgstr "Добавить новый поток"
+
 msgid "Add the selected item to a playlist"
 msgstr "Добавить выделенный элемент к плейлисту"
-
-msgid "Add to ▾"
-msgstr "Добавить к ▾"
 
 msgid "Add to playlist…"
 msgstr "Добавить к плейлисту…"
 
+msgid "Add to ▾"
+msgstr "Добавить к ▾"
+
 msgid "After the queue is replaced:"
 msgstr "После замены очереди:"
+
+msgid "Album"
+msgstr "Альбом"
 
 msgid "Album (for sorting)"
 msgstr "Альбом (для сортировки)"
@@ -144,20 +102,14 @@ msgstr "Альбом (для сортировки)"
 msgid "Album art:"
 msgstr "Обложка альбома:"
 
-msgid "Album artist (for sorting)"
-msgstr "Исполнитель альбома (для сортировки)"
-
 msgid "Album artist"
 msgstr "Исполнитель альбома"
 
-msgid "Album"
-msgstr "Альбом"
+msgid "Album artist (for sorting)"
+msgstr "Исполнитель альбома (для сортировки)"
 
 msgid "Albums"
 msgstr "Альбомы"
-
-msgid "and"
-msgstr "и"
 
 msgid "Append selection to queue"
 msgstr "Добавить выделенное к очереди"
@@ -180,11 +132,11 @@ msgstr "Вы уверены, что хотите удалить плейлист
 msgid "Are you sure you want to delete stream \"%s\"?"
 msgstr "Вы уверены, что хотите удалить поток «%s»?"
 
-msgid "Artist (for sorting)"
-msgstr "Исполнитель (для сортировки)"
-
 msgid "Artist"
 msgstr "Исполнитель"
+
+msgid "Artist (for sorting)"
+msgstr "Исполнитель (для сортировки)"
 
 msgid "Artists"
 msgstr "Исполнители"
@@ -204,11 +156,11 @@ msgstr "Автоматизация"
 msgid "Choose outputs MPD should use for playback."
 msgstr "Выберите выходы, через которые MPD должен воспроизводить звук."
 
-msgid "Clear the play queue"
-msgstr "Стереть очередь"
-
 msgid "Clear"
 msgstr "Очистить"
+
+msgid "Clear the play queue"
+msgstr "Стереть очередь"
 
 msgid "Columns"
 msgstr "Столбцы"
@@ -222,17 +174,17 @@ msgstr "Композитор"
 msgid "Conductor"
 msgstr "Дирижёр"
 
-msgid "Connecting to MPD…"
-msgstr "Подключение к MPD…"
-
 msgid "Connect to MPD"
 msgstr "Подключиться к MPD"
 
-msgid "Consume mode"
-msgstr "Режим удаления проигранного"
+msgid "Connecting to MPD…"
+msgstr "Подключение к MPD…"
 
 msgid "Consume"
 msgstr "Удалять проигранное"
+
+msgid "Consume mode"
+msgstr "Режим удаления проигранного"
 
 msgid "Current track time"
 msgstr "Время текущего трека"
@@ -243,14 +195,14 @@ msgstr "Демон работает:"
 msgid "Daemon version:"
 msgstr "Версия демона:"
 
-msgid "days"
-msgstr "дней"
-
 msgid "Decoder plugins"
 msgstr "Плагины для декодирования"
 
 msgid "Default action (set in Preferences)"
 msgstr "Действие по умолчанию (см. в Настройках)"
+
+msgid "Delete"
+msgstr "Удалить"
 
 msgid "Delete playlist"
 msgstr "Удалить плейлист"
@@ -267,17 +219,14 @@ msgstr "Удалить выделенный элемент"
 msgid "Delete the selected stream"
 msgstr "Удалить выделенный поток"
 
-msgid "Delete"
-msgstr "Удалить"
-
 msgid "Descending"
 msgstr "По убыванию"
 
-msgid "Directory and file name"
-msgstr "Папка и имя файла"
-
 msgid "Directory"
 msgstr "Папка"
+
+msgid "Directory and file name"
+msgstr "Папка и имя файла"
 
 msgid "Disc"
 msgstr "Диск"
@@ -285,11 +234,11 @@ msgstr "Диск"
 msgid "Disconnect from MPD"
 msgstr "Отключиться от MPD"
 
-msgid "Edit the selected stream"
-msgstr "Редактировать выделенный поток"
-
 msgid "Edit"
 msgstr "Редактировать"
+
+msgid "Edit the selected stream"
+msgstr "Редактировать выделенный поток"
 
 msgid "Everywhere"
 msgstr "Везде"
@@ -369,14 +318,14 @@ msgstr "Не удалось переключить режим повтора/о�
 msgid "Failed to update the library"
 msgstr "Не удалось обновить библиотеку"
 
+msgid "File"
+msgstr "Файл"
+
 msgid "File name"
 msgstr "Имя файла"
 
 msgid "File path"
 msgstr "Путь к файлу"
-
-msgid "File"
-msgstr "Файл"
 
 msgid "Files"
 msgstr "Файлы"
@@ -432,8 +381,17 @@ msgstr "Библиотека"
 msgid "Listening time:"
 msgstr "Время прослушивания:"
 
-msgid "more verbose logging"
-msgstr "ещё более подробное журналирование"
+msgid "MPD Information"
+msgstr "Информация об MPD"
+
+msgid "MPD Outputs"
+msgstr "Звуковые выходы MPD"
+
+msgid "MPD _information…"
+msgstr "Информация об _MPD…"
+
+msgid "MPD _outputs…"
+msgstr "Выходы _звука MPD…"
 
 msgid "Move down"
 msgstr "Передвинуть вниз"
@@ -447,18 +405,6 @@ msgstr "Передвинуть выделенный столбец вверх"
 msgid "Move up"
 msgstr "Передвинуть вверх"
 
-msgid "MPD _information…"
-msgstr "Информация об _MPD…"
-
-msgid "MPD _outputs…"
-msgstr "Выходы _звука MPD…"
-
-msgid "MPD Information"
-msgstr "Информация об MPD"
-
-msgid "MPD Outputs"
-msgstr "Звуковые выходы MPD"
-
 msgid "Name"
 msgstr "Наименование"
 
@@ -468,11 +414,11 @@ msgstr "Сеть:"
 msgid "New playlist name"
 msgstr "Название нового плейлиста"
 
-msgid "Next track"
-msgstr "Следующий трек"
-
 msgid "Next"
 msgstr "Следующий"
+
+msgid "Next track"
+msgstr "Следующий трек"
 
 msgid "No items"
 msgstr "Элементы отсутствуют"
@@ -506,9 +452,6 @@ msgstr "По двойному клику или Enter по потоку:"
 msgid "On double click / Enter on a track:"
 msgstr "По двойному клику или Enter по треку:"
 
-msgid "one day"
-msgstr "один день"
-
 msgid "One track"
 msgstr "Один трек"
 
@@ -539,14 +482,11 @@ msgstr "Воспроизвести выделенное"
 msgid "Play/Pause"
 msgstr "Играть/Пауза"
 
-msgid "Player title template error, check log"
-msgstr "Ошибка в шаблоне заголовка, проверьте журнал"
-
 msgid "Player"
 msgstr "Плеер"
 
-msgid "playing time %s"
-msgstr "время воспроизведения %s"
+msgid "Player title template error, check log"
+msgstr "Ошибка в шаблоне заголовка, проверьте журнал"
 
 msgid "Playlists"
 msgstr "Плейлисты"
@@ -557,17 +497,17 @@ msgstr "Порт:"
 msgid "Preferences"
 msgstr "Настройки"
 
-msgid "Previous track"
-msgstr "Предыдущий трек"
-
 msgid "Previous"
 msgstr "Предыдущий"
 
-msgid "Queue is empty"
-msgstr "Очередь пуста"
+msgid "Previous track"
+msgstr "Предыдущий трек"
 
 msgid "Queue"
 msgstr "Очередь"
+
+msgid "Queue is empty"
+msgstr "Очередь пуста"
 
 msgid "Quit"
 msgstr "Выход"
@@ -584,20 +524,20 @@ msgstr "Дата выпуска: %s"
 msgid "Remove selected track(s) from the queue"
 msgstr "Удалить отмеченное из очереди"
 
+msgid "Rename"
+msgstr "Переименовать"
+
 msgid "Rename playlist"
 msgstr "Переименовать плейлист"
 
 msgid "Rename the selected item"
 msgstr "Переименовать выделенный элемент"
 
-msgid "Rename"
-msgstr "Переименовать"
+msgid "Repeat"
+msgstr "Повтор"
 
 msgid "Repeat mode"
 msgstr "Режим повтора"
-
-msgid "Repeat"
-msgstr "Повтор"
 
 msgid "Replace playlist"
 msgstr "Заменить плейлист"
@@ -626,11 +566,11 @@ msgstr "Сохранить очередь в плейлист"
 msgid "Save ▾"
 msgstr "Сохранить ▾"
 
-msgid "Search the library"
-msgstr "Поиск по библиотеке"
-
 msgid "Search"
 msgstr "Поиск"
+
+msgid "Search the library"
+msgstr "Поиск по библиотеке"
 
 msgid "Search…"
 msgstr "Поиск…"
@@ -662,14 +602,14 @@ msgstr "Показать жанр в библиотеке"
 msgid "Show toolbar"
 msgstr "Отображать панель инструментов"
 
+msgid "Shuffle"
+msgstr "Перемешать"
+
 msgid "Shuffle mode"
 msgstr "Режим случайного порядка"
 
 msgid "Shuffle the queue"
 msgstr "Перемешать очередь"
-
-msgid "Shuffle"
-msgstr "Перемешать"
 
 msgid "Sort queue by"
 msgstr "Сортировать очередь по"
@@ -683,20 +623,20 @@ msgstr "Сортировка ▾"
 msgid "Start playback"
 msgstr "Запустить воспроизведение"
 
+msgid "Stop"
+msgstr "Стоп"
+
 msgid "Stop playback"
 msgstr "Остановить воспроизведение"
 
-msgid "Stop"
-msgstr "Стоп"
+msgid "Stream URI:"
+msgstr "URI потока:"
 
 msgid "Stream name"
 msgstr "Название потока"
 
 msgid "Stream name:"
 msgstr "Название потока:"
-
-msgid "Stream URI:"
-msgstr "URI потока:"
 
 msgid "Streams"
 msgstr "Потоки"
@@ -716,6 +656,9 @@ msgstr "TCP"
 msgid "Template error"
 msgstr "Ошибка в шаблоне"
 
+msgid "The queue has changed. Please check the selection and try again."
+msgstr "Очередь изменилась. Проверьте выделение и попробуйте ещё раз."
+
 msgid "Title"
 msgstr "Название"
 
@@ -734,6 +677,9 @@ msgstr "Переключить режим повтора"
 msgid "Total playing time:"
 msgstr "Общее время воспроизведения:"
 
+msgid "Track"
+msgstr "Трек"
+
 msgid "Track attribute(s) to search"
 msgstr "Искать в атрибутах трека"
 
@@ -743,14 +689,11 @@ msgstr "Длительность трека"
 msgid "Track number"
 msgstr "Номер трека"
 
-msgid "Track title template:"
-msgstr "Шаблон заголовка трека:"
-
 msgid "Track title"
 msgstr "Название трека"
 
-msgid "Track"
-msgstr "Трек"
+msgid "Track title template:"
+msgstr "Шаблон заголовка трека:"
 
 msgid "Unix socket"
 msgstr "Unix-сокет"
@@ -787,12 +730,6 @@ msgstr ""
 msgid "Update ▾"
 msgstr "Обновить ▾"
 
-msgid "updating database…"
-msgstr "обновление базы данных…"
-
-msgid "verbose logging"
-msgstr "подробное журналирование"
-
 msgid "Work"
 msgstr "Произведение искусства"
 
@@ -804,3 +741,69 @@ msgstr "Год"
 
 msgid "Ymuse version %s; %s; released %s"
 msgstr "Ymuse версии %s; %s; выпущен %s"
+
+msgid "_About…"
+msgstr "_О программе…"
+
+msgid "_Connect to MPD"
+msgstr "_Подключиться к MPD"
+
+msgid "_Disconnect from MPD"
+msgstr "Откл_ючиться от MPD"
+
+msgid "_Keyboard shortcuts…"
+msgstr "Горячие _клавиши…"
+
+msgid "_Preferences…"
+msgstr "_Настройки…"
+
+msgid "_Quit"
+msgstr "В_ыход"
+
+msgid "and"
+msgstr "и"
+
+msgid "days"
+msgstr "дней"
+
+msgid "more verbose logging"
+msgstr "ещё более подробное журналирование"
+
+msgid "one day"
+msgstr "один день"
+
+msgid "playing time %s"
+msgstr "время воспроизведения %s"
+
+msgid "updating database…"
+msgstr "обновление базы данных…"
+
+msgid "verbose logging"
+msgstr "подробное журналирование"
+
+msgid ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
+"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
+"default \"(unknown album)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"File <big><b>{{ .file | basename }}</b></big>\n"
+"from <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(no track)</i>\n"
+"{{- end -}}\n"
+msgstr ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(неизвестное название)\" }}</b></big>\n"
+"Исполняет <b>{{ .Artist | default \"(неизвестно)\" }}</b> из альбома <b>{{ ."
+"Album | default \"(неизвестно)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"Файл <big><b>{{ .file | basename }}</b></big>\n"
+"из папки <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(нет трека)</i>\n"
+"{{- end -}}\n"

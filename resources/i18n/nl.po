@@ -17,33 +17,6 @@ msgstr ""
 "X-Generator: Poedit 3.0\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
-"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
-"default \"(unknown album)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"File <big><b>{{ .file | basename }}</b></big>\n"
-"from <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(no track)</i>\n"
-"{{- end -}}\n"
-msgstr ""
-"{{- if or .Title .Album | or .Artist -}}\n"
-"<big><b>{{ .Title | default \"(onbekende titel)\" }}</b></big>\n"
-"door <b>{{ .Artist | default \"(onbekende artiest)\" }}</b> uit <b>{{ .Album "
-"| default \"(onbekend album)\" }}</b>\n"
-"{{- else if .Name -}}\n"
-"<big><b>{{ .Name }}</b></big>\n"
-"{{- else if .file -}}\n"
-"Bestand <big><b>{{ .file | basename }}</b></big>\n"
-"in map <b>{{ .file | dirname }}</b>\n"
-"{{- else -}}\n"
-"<i>(geen track)</i>\n"
-"{{- end -}}\n"
-
 msgid "#"
 msgstr "Nr"
 
@@ -59,6 +32,9 @@ msgstr "%d track(s) zichtbaar"
 msgid "%d tracks"
 msgstr "%d tracks"
 
+msgid "(Re)connect to MPD"
+msgstr "Verbinding met MPD (opnieuw) maken"
+
 msgid "(leave empty for localhost)"
 msgstr "(leeglaten voor localhost)"
 
@@ -68,20 +44,17 @@ msgstr "(beperkte selectie uit %d items)"
 msgid "(new playlist)"
 msgstr "(nieuwe afspeellijst)"
 
-msgid "(Re)connect to MPD"
-msgstr "Verbinding met MPD (opnieuw) maken"
-
 msgid "(unknown)"
 msgstr "(onbekend)"
+
+msgid "<b><big>MPD Information</big></b>"
+msgstr "<b><big>MPD Informatie</big></b>"
 
 msgid "<b>Library</b>"
 msgstr "<b>Mediatheek</b>"
 
 msgid "<b>MPD connection</b>"
 msgstr "<b>MPD verbinding</b>"
-
-msgid "<b><big>MPD Information</big></b>"
-msgstr "<b><big>MPD Informatie</big></b>"
 
 msgid "<b>Player</b>"
 msgstr "<b>Speler</b>"
@@ -95,44 +68,29 @@ msgstr "<b>Wachtrij</b>"
 msgid "<b>Streams</b>"
 msgstr "<b>Streams</b>"
 
-msgid "_About…"
-msgstr "_Over…"
-
-msgid "_Connect to MPD"
-msgstr "_Verbinden met MPD"
-
-msgid "_Disconnect from MPD"
-msgstr "Verbinding met MPD ver_breken"
-
-msgid "_Keyboard shortcuts…"
-msgstr "_Toetsenbord sneltoetsen…"
-
-msgid "_Preferences…"
-msgstr "I_nstellingen…"
-
-msgid "_Quit"
-msgstr "A_fsluiten"
-
 msgid "About"
 msgstr "Over"
-
-msgid "Add a new stream"
-msgstr "Nieuwe stream toevoegen"
 
 msgid "Add"
 msgstr "Toevoegen"
 
+msgid "Add a new stream"
+msgstr "Nieuwe stream toevoegen"
+
 msgid "Add the selected item to a playlist"
 msgstr "Geselecteerd item aan een afspeellijst toevoegen"
-
-msgid "Add to ▾"
-msgstr "Toevoegen aan ▾"
 
 msgid "Add to playlist…"
 msgstr "Toevoegen aan afspeellijst…"
 
+msgid "Add to ▾"
+msgstr "Toevoegen aan ▾"
+
 msgid "After the queue is replaced:"
 msgstr "Nadat de wachtrij vervangen is:"
+
+msgid "Album"
+msgstr "Album"
 
 msgid "Album (for sorting)"
 msgstr "Album (voor het sorteren)"
@@ -140,20 +98,14 @@ msgstr "Album (voor het sorteren)"
 msgid "Album art:"
 msgstr "Albumhoes:"
 
-msgid "Album artist (for sorting)"
-msgstr "Album artiest (voor het sorteren)"
-
 msgid "Album artist"
 msgstr "Album artiest"
 
-msgid "Album"
-msgstr "Album"
+msgid "Album artist (for sorting)"
+msgstr "Album artiest (voor het sorteren)"
 
 msgid "Albums"
 msgstr "Albums"
-
-msgid "and"
-msgstr "en"
 
 msgid "Append selection to queue"
 msgstr "Geselecteerde items aan wachtrij toevoegen"
@@ -176,11 +128,11 @@ msgstr "Weet je zeker dat je de afspeellijst \"%s\" wilt verwijderen?"
 msgid "Are you sure you want to delete stream \"%s\"?"
 msgstr "Weet je zeker dat je de stream \"%s\" wilt verwijderen?"
 
-msgid "Artist (for sorting)"
-msgstr "Artiest (voor het sorteren)"
-
 msgid "Artist"
 msgstr "Artiest"
+
+msgid "Artist (for sorting)"
+msgstr "Artiest (voor het sorteren)"
 
 msgid "Artists"
 msgstr "Artiesten"
@@ -200,11 +152,11 @@ msgstr "Automatisering"
 msgid "Choose outputs MPD should use for playback."
 msgstr "Kies de geluidsuitgangen die MPD moet gebruiken voor het afspelen."
 
-msgid "Clear the play queue"
-msgstr "De wachtrij legen"
-
 msgid "Clear"
 msgstr "Legen"
+
+msgid "Clear the play queue"
+msgstr "De wachtrij legen"
 
 msgid "Columns"
 msgstr "Kolommen"
@@ -218,17 +170,17 @@ msgstr "Componist"
 msgid "Conductor"
 msgstr "Dirigent"
 
-msgid "Connecting to MPD…"
-msgstr "Verbinden met MPD…"
-
 msgid "Connect to MPD"
 msgstr "Verbinden met MPD"
 
-msgid "Consume mode"
-msgstr "Wegwerpmodus"
+msgid "Connecting to MPD…"
+msgstr "Verbinden met MPD…"
 
 msgid "Consume"
 msgstr "Wegwerpen"
+
+msgid "Consume mode"
+msgstr "Wegwerpmodus"
 
 msgid "Current track time"
 msgstr "Huidige track tijd"
@@ -239,14 +191,14 @@ msgstr "Daemon werktijd:"
 msgid "Daemon version:"
 msgstr "Daemon versie:"
 
-msgid "days"
-msgstr "dagen"
-
 msgid "Decoder plugins"
 msgstr "Decoder-plug-ins"
 
 msgid "Default action (set in Preferences)"
 msgstr "Default actie (gezet in Instellingen)"
+
+msgid "Delete"
+msgstr "Verwijderen"
 
 msgid "Delete playlist"
 msgstr "Afspeellijst verwijderen"
@@ -263,17 +215,14 @@ msgstr "Geselecteerd item verwijderen"
 msgid "Delete the selected stream"
 msgstr "Geselecteerde stream verwijderen"
 
-msgid "Delete"
-msgstr "Verwijderen"
-
 msgid "Descending"
 msgstr "Aflopend"
 
-msgid "Directory and file name"
-msgstr "Map- en bestandsnaam"
-
 msgid "Directory"
 msgstr "Map"
+
+msgid "Directory and file name"
+msgstr "Map- en bestandsnaam"
 
 msgid "Disc"
 msgstr "Disc"
@@ -281,11 +230,11 @@ msgstr "Disc"
 msgid "Disconnect from MPD"
 msgstr "Verbinding met MPD verbreken"
 
-msgid "Edit the selected stream"
-msgstr "Geselecteerde stream bijwerken"
-
 msgid "Edit"
 msgstr "Bijwerken"
+
+msgid "Edit the selected stream"
+msgstr "Geselecteerde stream bijwerken"
 
 msgid "Everywhere"
 msgstr "Overal"
@@ -365,14 +314,14 @@ msgstr "Het is niet gelukt om de herhaal-/single-modus om te schakelen"
 msgid "Failed to update the library"
 msgstr "Het is niet gelukt om de mediatheek bij te werken"
 
+msgid "File"
+msgstr "Bestand"
+
 msgid "File name"
 msgstr "Bestandsnaam"
 
 msgid "File path"
 msgstr "Bestandspad"
-
-msgid "File"
-msgstr "Bestand"
 
 msgid "Files"
 msgstr "Bestanden"
@@ -428,8 +377,17 @@ msgstr "Mediatheek"
 msgid "Listening time:"
 msgstr "Luisterduur:"
 
-msgid "more verbose logging"
-msgstr "gedetailleerdere logging"
+msgid "MPD Information"
+msgstr "MPD Informatie"
+
+msgid "MPD Outputs"
+msgstr "MPD Geluidsuitgangen"
+
+msgid "MPD _information…"
+msgstr "MPD _informatie…"
+
+msgid "MPD _outputs…"
+msgstr "MPD _uitgangen…"
 
 msgid "Move down"
 msgstr "Omlaag"
@@ -443,18 +401,6 @@ msgstr "Geselecteerde kolom omhoog verschuiven"
 msgid "Move up"
 msgstr "Omhoog"
 
-msgid "MPD _information…"
-msgstr "MPD _informatie…"
-
-msgid "MPD _outputs…"
-msgstr "MPD _uitgangen…"
-
-msgid "MPD Information"
-msgstr "MPD Informatie"
-
-msgid "MPD Outputs"
-msgstr "MPD Geluidsuitgangen"
-
 msgid "Name"
 msgstr "Naam"
 
@@ -464,11 +410,11 @@ msgstr "Netwerk:"
 msgid "New playlist name"
 msgstr "Nieuwe afspeellijst naam"
 
-msgid "Next track"
-msgstr "Volgende track"
-
 msgid "Next"
 msgstr "Volgend item"
+
+msgid "Next track"
+msgstr "Volgende track"
 
 msgid "No items"
 msgstr "Geen items"
@@ -500,9 +446,6 @@ msgstr "Bij dubbelklik / Enter op een stream:"
 msgid "On double click / Enter on a track:"
 msgstr "Bij dubbelklik / Enter op een track:"
 
-msgid "one day"
-msgstr "één dag"
-
 msgid "One track"
 msgstr "Eén track"
 
@@ -533,14 +476,11 @@ msgstr "Geselecteerde items afspelen"
 msgid "Play/Pause"
 msgstr "Afspelen/Pauzeren"
 
-msgid "Player title template error, check log"
-msgstr "Tracktitel template fout, check de log"
-
 msgid "Player"
 msgstr "Speler"
 
-msgid "playing time %s"
-msgstr "afspeeltijd %s"
+msgid "Player title template error, check log"
+msgstr "Tracktitel template fout, check de log"
 
 msgid "Playlists"
 msgstr "Afspeellijsten"
@@ -551,17 +491,17 @@ msgstr "Port:"
 msgid "Preferences"
 msgstr "Instellingen"
 
-msgid "Previous track"
-msgstr "Vorige track"
-
 msgid "Previous"
 msgstr "Vorig item"
 
-msgid "Queue is empty"
-msgstr "Wachtrij is leeg"
+msgid "Previous track"
+msgstr "Vorige track"
 
 msgid "Queue"
 msgstr "Wachtrij"
+
+msgid "Queue is empty"
+msgstr "Wachtrij is leeg"
 
 msgid "Quit"
 msgstr "Afsluiten"
@@ -578,20 +518,20 @@ msgstr "Releasedatum: %s"
 msgid "Remove selected track(s) from the queue"
 msgstr "Geselecteerde track(s) uit de wachtrij verwijderen"
 
+msgid "Rename"
+msgstr "Hernoemen"
+
 msgid "Rename playlist"
 msgstr "Afspeellijst hernoemen"
 
 msgid "Rename the selected item"
 msgstr "Geselecteerd item hernoemen"
 
-msgid "Rename"
-msgstr "Hernoemen"
+msgid "Repeat"
+msgstr "Herhalen"
 
 msgid "Repeat mode"
 msgstr "Herhaalmodus"
-
-msgid "Repeat"
-msgstr "Herhalen"
 
 msgid "Replace playlist"
 msgstr "Afspeellijst vervangen"
@@ -620,11 +560,11 @@ msgstr "De wachtrij als een afspeellijst opslaan"
 msgid "Save ▾"
 msgstr "Opslaan ▾"
 
-msgid "Search the library"
-msgstr "De mediatheek doorzoeken"
-
 msgid "Search"
 msgstr "Zoeken"
+
+msgid "Search the library"
+msgstr "De mediatheek doorzoeken"
 
 msgid "Search…"
 msgstr "Doorzoeken…"
@@ -656,14 +596,14 @@ msgstr "Genre in Mediatheek tonen"
 msgid "Show toolbar"
 msgstr "Werkbalk tonen"
 
+msgid "Shuffle"
+msgstr "Schudden"
+
 msgid "Shuffle mode"
 msgstr "Willekeurigmodus"
 
 msgid "Shuffle the queue"
 msgstr "Wachtrij schudden"
-
-msgid "Shuffle"
-msgstr "Schudden"
 
 msgid "Sort queue by"
 msgstr "Wachtrij sorteren op"
@@ -677,20 +617,20 @@ msgstr "Sorteren ▾"
 msgid "Start playback"
 msgstr "Afspelen starten"
 
+msgid "Stop"
+msgstr "Stoppen"
+
 msgid "Stop playback"
 msgstr "Afspelen stoppen"
 
-msgid "Stop"
-msgstr "Stoppen"
+msgid "Stream URI:"
+msgstr "Stream URI:"
 
 msgid "Stream name"
 msgstr "Streamnaam"
 
 msgid "Stream name:"
 msgstr "Streamnaam:"
-
-msgid "Stream URI:"
-msgstr "Stream URI:"
 
 msgid "Streams"
 msgstr "Streams"
@@ -710,6 +650,9 @@ msgstr "TCP"
 msgid "Template error"
 msgstr "Sjabloonfout"
 
+msgid "The queue has changed. Please check the selection and try again."
+msgstr "De wachtrij is gewijzigd. Controleer de selectie en probeer het opnieuw."
+
 msgid "Title"
 msgstr "Titel"
 
@@ -728,6 +671,9 @@ msgstr "Schakel de herhaalmodus aan/uit"
 msgid "Total playing time:"
 msgstr "Totale afspeelduur:"
 
+msgid "Track"
+msgstr "Track"
+
 msgid "Track attribute(s) to search"
 msgstr "Trackeigenschappen om te zoeken"
 
@@ -737,14 +683,11 @@ msgstr "Tracklengte"
 msgid "Track number"
 msgstr "Tracknummer"
 
-msgid "Track title template:"
-msgstr "Tracktitel sjabloon:"
-
 msgid "Track title"
 msgstr "Tracktitel"
 
-msgid "Track"
-msgstr "Track"
+msgid "Track title template:"
+msgstr "Tracktitel sjabloon:"
 
 msgid "Unix socket"
 msgstr "Unix socket"
@@ -779,12 +722,6 @@ msgstr "De geselecteerde item bijwerken, inclusief ongewijzigde bestanden"
 msgid "Update ▾"
 msgstr "Bijwerken ▾"
 
-msgid "updating database…"
-msgstr "database aan het bijwerken…"
-
-msgid "verbose logging"
-msgstr "gedetailleerde logging"
-
 msgid "Work"
 msgstr "Kunstwerk"
 
@@ -796,3 +733,69 @@ msgstr "Jaar"
 
 msgid "Ymuse version %s; %s; released %s"
 msgstr "Ymuse versie %s; %s; gereleased %s"
+
+msgid "_About…"
+msgstr "_Over…"
+
+msgid "_Connect to MPD"
+msgstr "_Verbinden met MPD"
+
+msgid "_Disconnect from MPD"
+msgstr "Verbinding met MPD ver_breken"
+
+msgid "_Keyboard shortcuts…"
+msgstr "_Toetsenbord sneltoetsen…"
+
+msgid "_Preferences…"
+msgstr "I_nstellingen…"
+
+msgid "_Quit"
+msgstr "A_fsluiten"
+
+msgid "and"
+msgstr "en"
+
+msgid "days"
+msgstr "dagen"
+
+msgid "more verbose logging"
+msgstr "gedetailleerdere logging"
+
+msgid "one day"
+msgstr "één dag"
+
+msgid "playing time %s"
+msgstr "afspeeltijd %s"
+
+msgid "updating database…"
+msgstr "database aan het bijwerken…"
+
+msgid "verbose logging"
+msgstr "gedetailleerde logging"
+
+msgid ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(unknown title)\" }}</b></big>\n"
+"by <b>{{ .Artist | default \"(unknown artist)\" }}</b> from <b>{{ .Album | "
+"default \"(unknown album)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"File <big><b>{{ .file | basename }}</b></big>\n"
+"from <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(no track)</i>\n"
+"{{- end -}}\n"
+msgstr ""
+"{{- if or .Title .Album | or .Artist -}}\n"
+"<big><b>{{ .Title | default \"(onbekende titel)\" }}</b></big>\n"
+"door <b>{{ .Artist | default \"(onbekende artiest)\" }}</b> uit <b>{{ .Album "
+"| default \"(onbekend album)\" }}</b>\n"
+"{{- else if .Name -}}\n"
+"<big><b>{{ .Name }}</b></big>\n"
+"{{- else if .file -}}\n"
+"Bestand <big><b>{{ .file | basename }}</b></big>\n"
+"in map <b>{{ .file | dirname }}</b>\n"
+"{{- else -}}\n"
+"<i>(geen track)</i>\n"
+"{{- end -}}\n"
