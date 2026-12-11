@@ -39,12 +39,29 @@ jobs:
       run: go vet ./...
 
     - name: Unit test
-      run: |
+      # bash, unlike the default shell, sets pipefail, so that a test failure isn't hidden by tee
+      shell: bash
+      env:
         # Also run the MPD contract tests against the real MPD installed above
-        export YMUSE_REAL_MPD=1
-        export DISPLAY=:99.0
-        sudo /usr/bin/Xvfb $DISPLAY &>/dev/null &
-        go test -race -v ./...
+        YMUSE_REAL_MPD: 1
+      run: |
+        # The player tests initialise GTK, so they need a display. Tests run in random order (the seed is printed) to
+        # catch dependencies between them
+        xvfb-run -a go test -race -shuffle=on -coverprofile=coverage.out ./... | tee test.log
+
+    - name: Coverage summary
+      if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
+      run: |
+        {
+          echo '### Test coverage'
+          echo '| Package | Coverage |'
+          echo '|---|---|'
+          grep -oE '^ok\s+\S+.*coverage: [0-9.]+%' test.log | sed -E 's/^ok\s+(\S+).*coverage: ([0-9.]+%)/| `\1` | \2 |/'
+          go tool cover -func=coverage.out | awk '/^total:/ { print "| **Total** | **" $NF "** |" }'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Check for vulnerabilities
+      run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   deploy:
     # Pull requests are only built and tested

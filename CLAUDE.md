@@ -28,9 +28,9 @@ resources/scripts/update-pot   # refresh resources/i18n/ymuse.pot from .glade fi
 goreleaser release --clean --skip=publish --snapshot   # local DEB/RPM build
 ```
 
-Tests in `internal/player` call `gtk.Init` and need a display; headless, run them under Xvfb (`DISPLAY=:99 Xvfb :99 &`), as CI does.
+Tests in `internal/player` call `gtk.Init` and need a display; headless, run them under `xvfb-run -a go test ./...`, as CI does. (With `WAYLAND_DISPLAY` unset, GDK still finds `$XDG_RUNTIME_DIR/wayland-0`, so on a desktop they pass without either variable.)
 
-CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v*` tags, and on pull requests to `dev`: `go generate`, gofmt check, `go vet`, `go test -race`, then (pushes only) goreleaser + snap build; tags publish a release and a stable snap, `dev` publishes an edge snap.
+CI (`.github/workflows/go.yml`) runs on pushes to `dev` (the main branch) and `v*` tags, and on pull requests to `dev`: `go generate`, gofmt check, `go vet`, `go test -race -shuffle=on` with a coverage table in the job summary, `govulncheck`, then (pushes only) goreleaser + snap build; tags publish a release and a stable snap, `dev` publishes an edge snap. `.github/workflows/fuzz.yml` runs every `Fuzz*` target for 60 s weekly (or on demand, with a chosen time) and uploads failing inputs: commit them under the package's `testdata/fuzz/` to keep them as regression cases.
 
 ## Architecture
 

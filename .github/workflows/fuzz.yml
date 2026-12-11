@@ -1,0 +1,56 @@
+name: Fuzz
+
+on:
+  schedule:
+    # Weekly, on Monday night
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: Time to fuzz each target for
+        default: 60s
+
+jobs:
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Install packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev xvfb gettext
+
+    - name: Prepare
+      run: |
+        go generate
+        go mod download
+
+    - name: Fuzz
+      env:
+        FUZZTIME: ${{ inputs.fuzztime || '60s' }}
+      run: |
+        # go test fuzzes one target of one package at a time: run every Fuzz function in turn
+        status=0
+        for file in $(grep -rl --include='*_test.go' '^func Fuzz' .); do
+          for target in $(grep -oE '^func Fuzz\w+' "$file" | cut -d' ' -f2); do
+            echo "::group::$target ($(dirname "$file"))"
+            xvfb-run -a go test -run='^$' -fuzz="^$target\$" -fuzztime="$FUZZTIME" "./$(dirname "$file")" || status=1
+            echo "::endgroup::"
+          done
+        done
+        exit $status
+
+    - name: Upload failing inputs
+      # A failure leaves the input in testdata/fuzz: commit it to make it a regression test
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-failures
+        path: '**/testdata/fuzz/'
