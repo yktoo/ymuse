@@ -20,6 +20,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -227,13 +228,44 @@ func TestSortQueueTracks(t *testing.T) {
 		// Strings sort bytewise ("Alpha" < "alpha"), missing values first; equal ones keep their order
 		{"string ascending", &artist, false, "3,2,4,1,5"},
 		{"string descending", &artist, true, "1,5,4,2,3"},
-		// Numbers sort numerically (not "10" < "9"), non-numeric ones count as 0
+		// Numbers sort numerically (not "10" < "9"), values not starting with a number count as 0
 		{"numeric ascending", &number, false, "3,5,2,4,1"},
 		{"numeric descending", &number, true, "1,2,4,5,3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			attrs := tracks()
+			sortQueueTracks(attrs, tt.attr, tt.descending)
+			if got := ids(attrs); got != tt.want {
+				t.Errorf("sorted Ids = %s, want %s", got, tt.want)
+			}
+		})
+	}
+
+	// Numeric tags often hold more than a number: they sort by the number they start with, then as strings
+	year, disc := config.MpdTrackAttributes[config.MTAttrYear], config.MpdTrackAttributes[config.MTAttrDisc]
+	for _, tt := range []struct {
+		name       string
+		attr       *config.MpdTrackAttribute
+		values     []string
+		descending bool
+		want       string
+	}{
+		// MPD reports a full date in Date if the file has one
+		{"dates and years", &year, []string{"1980-07-25", "1979", "1980", "", "1980-01-01", "2001-05"}, false, "4,2,3,5,1,6"},
+		{"dates and years descending", &year, []string{"1980-07-25", "1979", "1980", "", "1980-01-01", "2001-05"}, true, "6,1,5,3,2,4"},
+		// Disc 10 comes after disc 2, and a disc may be given as "3/12"
+		{"discs", &disc, []string{"10", "2", "1", "3/12", "x"}, false, "5,3,2,4,1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var attrs []mpd.Attrs
+			for i, v := range tt.values {
+				a := mpd.Attrs{"Id": strconv.Itoa(i + 1)}
+				if v != "" {
+					a[tt.attr.AttrName] = v
+				}
+				attrs = append(attrs, a)
+			}
 			sortQueueTracks(attrs, tt.attr, tt.descending)
 			if got := ids(attrs); got != tt.want {
 				t.Errorf("sorted Ids = %s, want %s", got, tt.want)

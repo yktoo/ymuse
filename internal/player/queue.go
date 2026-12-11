@@ -111,19 +111,19 @@ func queueRowVisible(searching bool, substr string, value func(attrID int) strin
 	return false
 }
 
-// sortQueueTracks sorts the tracks in place by the given attribute, keeping the order of equal ones
+// sortQueueTracks sorts the tracks in place by the given attribute, keeping the order of equal ones. Numeric attributes
+// sort by the number their value starts with (a value without one counts as 0), then as strings, so that full dates of
+// the same year are ordered too
 func sortQueueTracks(attrs []mpd.Attrs, attr *config.MpdTrackAttribute, descending bool) {
 	sort.SliceStable(attrs, func(i, j int) bool {
 		a, b := attrs[i][attr.AttrName], attrs[j][attr.AttrName]
-		if attr.Numeric {
-			an, bn := util.ParseFloatDef(a, 0), util.ParseFloatDef(b, 0)
-			if descending {
-				return bn < an
-			}
-			return an < bn
-		}
 		if descending {
-			return b < a
+			a, b = b, a
+		}
+		if attr.Numeric {
+			if an, bn := util.ParseLeadingNumberDef(a, 0), util.ParseLeadingNumberDef(b, 0); an != bn {
+				return an < bn
+			}
 		}
 		return a < b
 	})

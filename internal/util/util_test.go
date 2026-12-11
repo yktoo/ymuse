@@ -131,6 +131,35 @@ func TestParseFloatDef(t *testing.T) {
 	}
 }
 
+func TestParseLeadingNumberDef(t *testing.T) {
+	tests := []struct {
+		s    string
+		want float64
+	}{
+		{"", -1},
+		{"42", 42},
+		{"1980-07-25", 1980},
+		{"2001-05", 2001},
+		{"3/12", 3},
+		{"  7 ", 7},
+		{"1.5", 1.5},
+		{"1.", 1},
+		{".5", 0.5},
+		{"1.2.3", 1.2},
+		{"-3", -3},
+		{"+3", 3},
+		{"-", -1},
+		{"x1", -1},
+		{"Zook", -1},
+		{"007", 7},
+	}
+	for _, tt := range tests {
+		if got := ParseLeadingNumberDef(tt.s, -1); math.Abs(got-tt.want) > 0.000001 {
+			t.Errorf("ParseLeadingNumberDef(%q) = %v, want %v", tt.s, got, tt.want)
+		}
+	}
+}
+
 func TestDefault(t *testing.T) {
 	type args struct {
 		def   string

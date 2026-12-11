@@ -75,7 +75,7 @@ var MpdTrackAttributes = map[int]MpdTrackAttribute{
 	MTAttrAlbumSort:       {"Album", "Album (for sorting)", "Albumsort", false, false, 200, 0, nil, nil},
 	MTAttrAlbumArtist:     {"Album artist", "Album artist", "Albumartist", false, true, 200, 0, nil, nil},
 	MTAttrAlbumArtistSort: {"Album artist", "Album artist (for sorting)", "Albumartistsort", false, false, 200, 0, nil, nil},
-	MTAttrDisc:            {"Disc", "Disc", "Disc", false, true, 50, 1, nil, nil},
+	MTAttrDisc:            {"Disc", "Disc", "Disc", true, true, 50, 1, nil, nil},
 	MTAttrTrack:           {"Track", "Track title", "Title", false, true, 200, 0, nil, []int{MTAttrName, MTAttrPath}},
 	MTAttrNumber:          {"#", "Track number", "Track", true, true, 50, 1, nil, nil},
 	MTAttrLength:          {"Length", "Track length", "duration", true, false, 60, 1, util.FormatSecondsStr, nil},

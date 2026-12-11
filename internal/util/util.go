@@ -49,6 +49,36 @@ func ParseFloatDef(s string, def float64) float64 {
 	return def
 }
 
+// ParseLeadingNumberDef returns the decimal number s starts with, ignoring leading and trailing spaces and anything
+// after the number, or def if s doesn't start with one. Tag values often hold more than a number: a date like
+// "1980-07-25" gives 1980, a disc "3/12" gives 3
+func ParseLeadingNumberDef(s string, def float64) float64 {
+	s = strings.TrimSpace(s)
+	isDigit := func(i int) bool { return i < len(s) && s[i] >= '0' && s[i] <= '9' }
+
+	// Optional sign, then digits, then optionally a fraction
+	end := 0
+	if end < len(s) && (s[end] == '-' || s[end] == '+') {
+		end++
+	}
+	start := end
+	for isDigit(end) {
+		end++
+	}
+	if end < len(s) && s[end] == '.' && isDigit(end+1) {
+		for end++; isDigit(end); end++ {
+		}
+	}
+	if end == start {
+		return def
+	}
+	f, err := strconv.ParseFloat(s[:end], 64)
+	if err != nil {
+		return def
+	}
+	return f
+}
+
 // FormatSeconds formats a number seconds as a string
 func FormatSeconds(seconds float64) string {
 	// Make sure localised strings are fetched
