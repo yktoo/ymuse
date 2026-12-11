@@ -21,6 +21,8 @@ jobs:
       uses: actions/setup-go@v7
       with:
         go-version-file: go.mod
+        # The runner's cached Go may lack the latest patch release, with its security fixes
+        check-latest: true
 
     - name: Install packages
       run: |
@@ -77,6 +79,8 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # The runner's cached Go may lack the latest patch release, with its security fixes
+          check-latest: true
 
       - name: Install packages
         run: |
