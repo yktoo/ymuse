@@ -2489,8 +2489,8 @@ func (w *MainWindow) updateQueue() {
 	// Detach the tree view from the list model to speed up processing
 	w.QueueTreeView.SetModel(nil)
 
-	// Clear the queue list store
-	w.QueueListStore.Clear()
+	// Clear the queue list store, bottom-up
+	util.ClearListStore(w.QueueListStore)
 	w.currentQueueIndex = -1
 	w.currentQueueSize = 0
 
