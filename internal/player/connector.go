@@ -34,6 +34,11 @@ const (
 	mpdSilenceTimeout       = 30 * time.Second // Default max. time MPD may stay silent while a command is executed, before the connection is considered lost. It limits each read and write, not a whole command
 	mpdWatcherRetryDelay    = 3 * time.Second  // Delay before first re-attempt to watch MPD after a failure, doubling with each further failure
 	mpdWatcherMaxRetryDelay = time.Minute      // Default max. delay between attempts to watch MPD
+
+	// Minimum MPD protocol version for all the main functions to work. Library search needs MPD 0.21.2, but MPD 0.21
+	// through 0.21.3 all announce protocol version 0.21.0, so they can't be told apart
+	mpdMinProtocolMajor = 0
+	mpdMinProtocolMinor = 21
 )
 
 // session holds the parameters of one connector run, from Start() to Stop()
@@ -457,7 +462,12 @@ func (c *Connector) tryConnect(s *session) {
 	c.watcherErr = ""
 	c.abortHandle.Store(client)
 	c.mpdClientMutex.Unlock()
-	log.Info("Successfully connected to MPD")
+	log.Infof("Successfully connected to MPD (protocol version %s)", client.Version())
+	if isProtocolOutdated(client.Version()) {
+		log.Warningf(
+			"MPD protocol version %s is older than %d.%d: some functions, such as library search, won't work",
+			client.Version(), mpdMinProtocolMajor, mpdMinProtocolMinor)
+	}
 
 	// Start the watcher, and report the new status
 	s.syncWatcher()
@@ -686,4 +696,14 @@ func isAuthError(err error) bool {
 func isPermissionError(err error) bool {
 	var mpdErr mpd.Error
 	return errors.As(err, &mpdErr) && mpdErr.Code == mpd.ErrorPermission
+}
+
+// isProtocolOutdated returns whether the given MPD protocol version, as announced in MPD's greeting, is older than the
+// minimum Ymuse needs. A version that can't be parsed isn't considered outdated
+func isProtocolOutdated(version string) bool {
+	var major, minor int
+	if _, err := fmt.Sscanf(version, "%d.%d", &major, &minor); err != nil {
+		return false
+	}
+	return major < mpdMinProtocolMajor || major == mpdMinProtocolMajor && minor < mpdMinProtocolMinor
 }

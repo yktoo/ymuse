@@ -26,6 +26,21 @@ Watch Ymuse feature tour video:
 * A flatpak is available in the [Flathub repository](https://flathub.org/apps/com.yktoo.ymuse).
 * Otherwise, you can use a binary package from the [Releases](https://github.com/yktoo/ymuse/releases) section.
 
+## Supported MPD versions
+
+Ymuse needs **MPD 0.21.2** or newer for all its main functions; **0.22** or newer is recommended. It also connects to older versions, but with limitations:
+
+| MPD version | What it's needed for                    | On older versions                                              |
+|-------------|-----------------------------------------|----------------------------------------------------------------|
+| 0.22        | Embedded album art                      | Only album art from cover files is shown                       |
+| 0.22        | `Work`, `Conductor` and `Grouping` tags | The corresponding queue columns stay empty                     |
+| **0.21.2**  | Library search                          | Search doesn't work                                            |
+| 0.21        | Album art from cover files              | No album art                                                   |
+| 0.20        | Track duration                          | Track lengths, queue total and the seek bar length are missing |
+| 0.17        | Seeking in the current track            | Seeking doesn't work                                           |
+
+Ymuse logs a warning when it connects to an MPD with a protocol version below 0.21.
+
 ## Building from source
 
 ### Requirements

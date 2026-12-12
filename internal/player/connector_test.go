@@ -526,3 +526,20 @@ func TestConnector_ForwardsSubsystems(t *testing.T) {
 		mpdtest.Eventually(t, 3*time.Second, "watcher", func() bool { return f.IdleCount() > 0 })
 	}
 }
+
+func TestIsProtocolOutdated(t *testing.T) {
+	for version, want := range map[string]bool{
+		"0.9.0":   true,
+		"0.20.22": true,
+		"0.21":    false,
+		"0.21.0":  false,
+		"0.24.0":  false,
+		"1.0.0":   false,
+		"":        false,
+		"unknown": false,
+	} {
+		if got := isProtocolOutdated(version); got != want {
+			t.Errorf("isProtocolOutdated(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
