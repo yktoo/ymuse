@@ -103,15 +103,21 @@ func (e Error) Error() string {
 }
 
 // Attrs is a set of attributes returned by MPD. A tag MPD sends several times, one line per value (e.g. two Artist
-// lines for a duet), holds all the values in order, joined with "; ".
+// lines for a duet), holds all the distinct values in order, joined with "; ".
 type Attrs map[string]string
 
 // attrValueSeparator separates the values of a key MPD sends several times
 const attrValueSeparator = "; "
 
-// add sets the key to the value, or appends the value to the key's existing one.
+// add sets the key to the value, or appends the value to the key's existing one, unless that already includes it: MPD
+// can send the same value more than once, presumably when a file has it in several kinds of tags (e.g. ID3 and APE).
 func (a Attrs) add(key, value string) {
 	if old, ok := a[key]; ok {
+		// Compare whole values: "1" isn't included in "10; 11"
+		const sep = attrValueSeparator
+		if strings.Contains(sep+old+sep, sep+value+sep) {
+			return
+		}
 		value = old + attrValueSeparator + value
 	}
 	a[key] = value

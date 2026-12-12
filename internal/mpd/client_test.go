@@ -694,6 +694,35 @@ func TestFind(t *testing.T) {
 	}
 }
 
+func TestAttrs_add(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		values []string
+		want   string
+	}{
+		{"single", []string{"1"}, "1"},
+		{"distinct", []string{"One", "Two"}, "One; Two"},
+		{"duplicate", []string{"1", "1"}, "1"},
+		{"duplicate among others", []string{"One", "Two", "One", "Three", "Two"}, "One; Two; Three"},
+		{"part of another value", []string{"10", "1", "0"}, "10; 1; 0"},
+		{"different case", []string{"Rock", "rock"}, "Rock; rock"},
+		{"duplicate with a separator", []string{"a; b", "a; b"}, "a; b"},
+		{"empty", []string{"", ""}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := Attrs{}
+			for _, v := range tt.values {
+				a.add("Key", v)
+			}
+			if got := a["Key"]; got != tt.want {
+				t.Errorf("adding %q gives %q, want %q", tt.values, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAttrs_RepeatedKeys(t *testing.T) {
 	t.Parallel()
 	// A tag MPD sends several times keeps all its values, in order, whichever way the response is read
