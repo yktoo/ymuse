@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gotk3/gotk3/gtk"
 	"github.com/yktoo/ymuse/internal/config"
 	"github.com/yktoo/ymuse/internal/mpd"
 )
@@ -94,5 +95,51 @@ func TestOutputLabel(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// TestDecoderPluginsSize verifies that a plugin with hundreds of suffixes and MIME types doesn't blow up the MPD info
+// dialog (issue #104)
+func TestDecoderPluginsSize(t *testing.T) {
+	gtk.Init(nil)
+
+	var dlg MPDInfoDialog
+	b, err := NewBuilder(mpdInfoGlade)
+	if err != nil {
+		t.Fatalf("NewBuilder() error = %v", err)
+	}
+	if err := b.BindWidgets(&dlg); err != nil {
+		t.Fatalf("BindWidgets() error = %v", err)
+	}
+	defer dlg.MPDInfoDialog.Destroy()
+
+	dlg.addDecoderPlugins([]mpd.Attrs{
+		{"plugin": "mad", "suffix": "mp3; mp2", "mime_type": "audio/mpeg"},
+		{"plugin": "pcm", "mime_type": "audio/L16; audio/L24"},
+		{
+			"plugin":    "ffmpeg",
+			"suffix":    strings.Repeat("16sv; ", 500) + "xwma",
+			"mime_type": strings.Repeat("audio/x-something; ", 100) + "audio/aac",
+		},
+	})
+
+	// Every suffix gets a dot
+	w, err := dlg.DecoderPluginsGrid.GetChildAt(1, 0)
+	if err != nil {
+		t.Fatalf("GetChildAt() error = %v", err)
+	}
+	if lbl, ok := w.(*gtk.Label); !ok {
+		t.Errorf("suffix widget is %T, want *gtk.Label", w)
+	} else if got, want := lbl.GetLabel(), ".mp3; \u200b.mp2"; got != want {
+		t.Errorf("suffix label = %q, want %q", got, want)
+	}
+
+	dlg.DecoderPluginsExpander.SetExpanded(true)
+	dlg.DecoderPluginsExpander.ShowAll()
+	// Don't use GetPreferredSize(): gotk3 frees the Go-allocated result with gtk_requisition_free(), which crashes
+	_, width := dlg.DecoderPluginsExpander.GetPreferredWidth()
+	_, height := dlg.DecoderPluginsExpander.GetPreferredHeight()
+	if width > 1500 || height > 600 {
+		t.Errorf("expanded decoder plugins take %dx%d pixels, want at most 1500x600", width, height)
 	}
 }

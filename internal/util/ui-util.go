@@ -101,6 +101,19 @@ func NewLabel(label string) *gtk.Label {
 	return lbl
 }
 
+// NewWrappedLabel instantiates and returns a new top-aligned label, which wraps its text at maxChars characters
+func NewWrappedLabel(label string, maxChars int) *gtk.Label {
+	lbl := NewLabel(label)
+	if lbl == nil {
+		return nil
+	}
+	lbl.SetYAlign(0)
+	lbl.SetLineWrap(true)
+	lbl.SetLineWrapMode(pango.WRAP_WORD_CHAR)
+	lbl.SetMaxWidthChars(maxChars)
+	return lbl
+}
+
 // NewListBoxRow adds a new row to the list box, a horizontal box, an image and a label to it
 // listBox: list box instance
 // useMarkup: whether label is markup

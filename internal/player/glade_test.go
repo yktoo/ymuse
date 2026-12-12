@@ -68,7 +68,7 @@ func TestGladeBindings(t *testing.T) {
 		{"player.glade", playerGlade, mainWindow, mainWindow.signalHandlers()},
 		{"prefs.glade", prefsGlade, prefsDialog, prefsDialog.signalHandlers(func() {})},
 		{"outputs.glade", outputsGlade, outputsDialog, outputsDialog.signalHandlers()},
-		{"mpd-info.glade", mpdInfoGlade, &mpdInfoDialog{}, nil},
+		{"mpd-info.glade", mpdInfoGlade, &MPDInfoDialog{}, nil},
 		{"shortcuts.glade", shortcutsGlade, &shortcutsWindow{}, nil},
 	}
 	for _, tt := range tests {
