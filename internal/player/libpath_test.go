@@ -35,6 +35,7 @@ func sampleElements() []LibraryPathElement {
 		&FileLibElement{uri: "Rock/Some Band/01 Intro.flac", title: "01 Intro.flac"},
 		NewPlaylistsLibElement(),
 		NewPlaylistLibElementName("Favourites"),
+		&PlaylistFileLibElement{uri: "Rock/radio.pls", title: "radio.pls"},
 		NewGenresLibElement(),
 		NewGenreLibElementVal("Jazz"),
 		NewArtistsLibElement(),
@@ -80,6 +81,7 @@ func TestLibPathElement_MarshalRoundTripEmptyValues(t *testing.T) {
 		NewAlbumLibElementVal(""),
 		NewTrackLibElementVal(""),
 		NewPlaylistLibElementName(""),
+		&PlaylistFileLibElement{},
 		&DirLibElement{},
 		&FileLibElement{},
 	} {
@@ -104,6 +106,7 @@ func TestUnmarshalLibPathElement_Errors(t *testing.T) {
 		{"file with one field", "file" + pathFieldSeparator + "a.flac"},
 		{"file with three fields", "file" + pathFieldSeparator + "a" + pathFieldSeparator + "b" + pathFieldSeparator + "c"},
 		{"playlist with too many fields", "playlist" + pathFieldSeparator + "a" + pathFieldSeparator + "b"},
+		{"playlist file with one field", "plfile" + pathFieldSeparator + "a.m3u"},
 		{"genre with too many fields", "genre" + pathFieldSeparator + "a" + pathFieldSeparator + "b"},
 		{"artist with too many fields", "artist" + pathFieldSeparator + "a" + pathFieldSeparator + "b"},
 		{"album with too many fields", "album" + pathFieldSeparator + "a" + pathFieldSeparator + "b"},
@@ -131,6 +134,7 @@ func TestLibPathElement_Properties(t *testing.T) {
 		{&FileLibElement{uri: "a/b.flac", title: "b.flac"}, "b.flac", false, true},
 		{NewPlaylistsLibElement(), "Playlists", true, false},
 		{NewPlaylistLibElementName("Mix"), "Mix", false, true},
+		{&PlaylistFileLibElement{uri: "a/b.m3u", title: "b.m3u"}, "b.m3u", false, true},
 		{NewGenresLibElement(), "Genres", true, false},
 		{NewGenreLibElementVal("Jazz"), "Jazz", true, true},
 		{NewGenreLibElementVal(""), "(unknown)", true, true},
@@ -176,7 +180,14 @@ func TestLibPathElement_Holders(t *testing.T) {
 		}
 	}
 
-	// Playlist holder
+	// Playlist holders. A playlist file goes by its full URI, and must not be taken for a track or a directory
+	var file LibraryPathElement = &PlaylistFileLibElement{uri: "a/b.m3u", title: "b.m3u"}
+	if got := file.(PlaylistHolder).PlaylistName(); got != "a/b.m3u" {
+		t.Errorf("PlaylistName() = %q, want %q", got, "a/b.m3u")
+	}
+	if _, ok := file.(URIHolder); ok {
+		t.Error("PlaylistFileLibElement must not be a URIHolder")
+	}
 	if got := NewPlaylistLibElementName("Mix").(PlaylistHolder).PlaylistName(); got != "Mix" {
 		t.Errorf("PlaylistName() = %q, want %q", got, "Mix")
 	}
@@ -234,21 +245,31 @@ func TestAttrsToElements(t *testing.T) {
 		{"directory": "Music/Rock"},
 		{"file": "Music/Rock/a.flac", "duration": "61.5"},
 		{"file": "Music/b.flac", "duration": "bogus"},
-		{"playlist": "Music/mix"},
+		{"playlist": "Music/mix.m3u"},
 		{"Last-Modified": "2020-01-01"}, // Neither of the known kinds: skipped
 	}
-	got := AttrsToElements(attrs, "Music/")
+	got := AttrsToElements(attrs, "Music/", nil)
 	want := []LibraryPathElement{
 		&DirLibElement{uri: "Music/Rock", title: "Rock"},
 		&FileLibElement{uri: "Music/Rock/a.flac", title: "Rock/a.flac", length: 61.5},
 		&FileLibElement{uri: "Music/b.flac", title: "b.flac"},
-		&PlaylistLibElement{name: "mix"},
+		&PlaylistFileLibElement{uri: "Music/mix.m3u", title: "mix.m3u"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("AttrsToElements() = %#v, want %#v", got, want)
 	}
 
-	if got := AttrsToElements(nil, ""); got == nil || len(got) != 0 {
+	// The root mixes stored playlists with playlist files
+	got = AttrsToElements([]mpd.Attrs{{"playlist": "mix.m3u"}, {"playlist": "mix"}}, "/", []string{"mix"})
+	want = []LibraryPathElement{
+		&PlaylistFileLibElement{uri: "mix.m3u", title: "mix.m3u"},
+		&PlaylistLibElement{name: "mix"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("AttrsToElements() of the root = %#v, want %#v", got, want)
+	}
+
+	if got := AttrsToElements(nil, "", nil); got == nil || len(got) != 0 {
 		t.Errorf("AttrsToElements(nil) = %#v, want an empty slice", got)
 	}
 }

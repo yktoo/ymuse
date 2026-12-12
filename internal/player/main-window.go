@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1250,14 +1250,14 @@ func (w *MainWindow) libraryAppendPlaylist(name string, uris ...string) {
 	w.errCheckDialog(err, glib.Local("Failed to add item to the playlist"))
 }
 
-// libraryDelete allows to delete the selected library element
+// libraryDelete allows to delete the selected stored playlist
 func (w *MainWindow) libraryDelete() {
 	element := w.getSelectedLibraryElement()
-	if ph, ok := element.(PlaylistHolder); ok {
-		if util.ConfirmDialog(w.AppWindow, glib.Local("Delete playlist"), fmt.Sprintf(glib.Local("Are you sure you want to delete playlist \"%s\"?"), ph.PlaylistName())) {
+	if pl, ok := element.(*PlaylistLibElement); ok {
+		if util.ConfirmDialog(w.AppWindow, glib.Local("Delete playlist"), fmt.Sprintf(glib.Local("Are you sure you want to delete playlist \"%s\"?"), pl.PlaylistName())) {
 			var err error
 			w.connector.IfConnected(func(client *mpd.Client) {
-				err = client.PlaylistRemove(ph.PlaylistName())
+				err = client.PlaylistRemove(pl.PlaylistName())
 			})
 			// Check for error (outside IfConnected() because it would keep the client locked)
 			w.errCheckDialog(err, glib.Local("Failed to delete the playlist"))
@@ -1275,14 +1275,14 @@ func (w *MainWindow) libraryLevelUp() {
 	}
 }
 
-// libraryRename allows to rename the selected library element
+// libraryRename allows to rename the selected stored playlist
 func (w *MainWindow) libraryRename() {
 	element := w.getSelectedLibraryElement()
-	if ph, ok := element.(PlaylistHolder); ok {
-		if newName, ok := util.EditDialog(w.AppWindow, glib.Local("Rename playlist"), ph.PlaylistName(), glib.Local("Rename")); ok {
+	if pl, ok := element.(*PlaylistLibElement); ok {
+		if newName, ok := util.EditDialog(w.AppWindow, glib.Local("Rename playlist"), pl.PlaylistName(), glib.Local("Rename")); ok {
 			var err error
 			w.connector.IfConnected(func(client *mpd.Client) {
-				err = client.PlaylistRename(ph.PlaylistName(), newName)
+				err = client.PlaylistRename(pl.PlaylistName(), newName)
 			})
 			// Check for error (outside IfConnected() because it would keep the client locked)
 			w.errCheckDialog(err, glib.Local("Failed to rename the playlist"))
@@ -1577,15 +1577,15 @@ func (w *MainWindow) queueLibraryElement(replace triBool, element LibraryPathEle
 	log.Errorf("Element %T cannot be queued", element)
 }
 
-// queuePlaylist adds or replaces the content of the queue with the specified playlist
-func (w *MainWindow) queuePlaylist(replace triBool, uri string) {
-	log.Debugf("queuePlaylist(%v, %v)", replace, uri)
+// queuePlaylist adds or replaces the content of the queue with the specified playlist: the name of a stored one, or the
+// URI of a playlist file in the music directory
+func (w *MainWindow) queuePlaylist(replace triBool, name string) {
+	log.Debugf("queuePlaylist(%v, %v)", replace, name)
 	w.queueApply(
 		replace == tbTrue || replace == tbNone && config.GetConfig().PlaylistDefaultReplace,
 		glib.Local("Failed to add playlist to the queue"),
 		func(commands *mpd.CommandList) {
-			// NB: extract only playlist name from the URI for now
-			commands.PlaylistLoad(strings.TrimSuffix(path.Base(uri), ".m3u"), -1, -1)
+			commands.PlaylistLoad(name, -1, -1)
 		})
 }
 
@@ -1918,8 +1918,8 @@ func (w *MainWindow) updateLibrary() {
 		}
 		maxResultRows = config.GetConfig().MaxSearchResults
 
-		// Convert the list into elements
-		elements = AttrsToElements(attrs, "")
+		// Convert the list into elements. Search only returns tracks
+		elements = AttrsToElements(attrs, "", nil)
 
 	} else if lastElement == nil {
 		// Root
@@ -1941,8 +1941,14 @@ func (w *MainWindow) updateLibrary() {
 			return
 		}
 
+		// The root lists both stored playlists and playlist files: fetch the former to tell them apart
+		var stored []string
+		if uh.URI() == "" && slices.ContainsFunc(attrs, func(a mpd.Attrs) bool { return a["playlist"] != "" }) {
+			stored = w.connector.GetPlaylists()
+		}
+
 		// Convert the list into elements
-		elements = AttrsToElements(attrs, uh.URI()+"/")
+		elements = AttrsToElements(attrs, uh.URI()+"/", stored)
 
 	} else if browseBy, ok := lastElement.(AttributeHolderParent); ok {
 		// Attribute-enabled path: determine the attribute we're browsing by
@@ -2070,9 +2076,9 @@ func (w *MainWindow) updateLibraryActions() {
 	element := w.getSelectedLibraryElement()
 	connected, _ := w.connector.ConnectStatus()
 	selected := element != nil
-	_, playlist := element.(PlaylistHolder)
+	_, storedPlaylist := element.(*PlaylistLibElement)
 	_, filesystem := element.(URIHolder)
-	editable := playlist && connected && selected
+	editable := storedPlaylist && connected && selected
 	updatable := connected && selected && filesystem
 	playable := connected && selected && element.IsPlayable()
 	// Actions

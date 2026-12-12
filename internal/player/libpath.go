@@ -61,8 +61,9 @@ type DetailsHolder interface {
 	Details() string
 }
 
-// PlaylistHolder represents an object that references a playlist
+// PlaylistHolder represents an object that references a playlist, either stored or a file in the music directory
 type PlaylistHolder interface {
+	// PlaylistName returns the name to address the playlist by in MPD commands; for a file, that's its URI
 	PlaylistName() string
 }
 
@@ -73,6 +74,7 @@ var elementConstructors = map[string]func() LibraryPathElement{
 	"file":       NewFileLibElement,
 	"playlists":  NewPlaylistsLibElement,
 	"playlist":   NewPlaylistLibElement,
+	"plfile":     NewPlaylistFileLibElement,
 	"genres":     NewGenresLibElement,
 	"genre":      NewGenreLibElement,
 	"artists":    NewArtistsLibElement,
@@ -114,8 +116,9 @@ func MarshalLibPathElement(e LibraryPathElement) string {
 }
 
 // AttrsToElements converts the provided list of MPD Attributes instances into a slice of elements, stripping the
-// (optional) URI prefix
-func AttrsToElements(attrs []mpd.Attrs, uriPrefix string) []LibraryPathElement {
+// (optional) URI prefix. storedPlaylists lists the names of MPD's stored playlists, any other playlist in attrs is a
+// file in the music directory
+func AttrsToElements(attrs []mpd.Attrs, uriPrefix string, storedPlaylists []string) []LibraryPathElement {
 	result := make([]LibraryPathElement, 0, len(attrs))
 	for _, a := range attrs {
 		if dir, ok := a["directory"]; ok {
@@ -132,9 +135,14 @@ func AttrsToElements(attrs []mpd.Attrs, uriPrefix string) []LibraryPathElement {
 			})
 
 		} else if playlist, ok := a["playlist"]; ok {
-			result = append(result, &PlaylistLibElement{
-				name: strings.TrimPrefix(playlist, uriPrefix),
-			})
+			if slices.Contains(storedPlaylists, playlist) {
+				result = append(result, NewPlaylistLibElementName(playlist))
+			} else {
+				result = append(result, &PlaylistFileLibElement{
+					uri:   playlist,
+					title: strings.TrimPrefix(playlist, uriPrefix),
+				})
+			}
 
 		} else {
 			continue
@@ -528,7 +536,7 @@ func (e *PlaylistsLibElement) NewChild(name string) LibraryPathElement {
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-// PlaylistLibElement
+// PlaylistLibElement: a playlist stored in MPD's playlist directory
 //----------------------------------------------------------------------------------------------------------------------
 
 type PlaylistLibElement struct {
@@ -578,6 +586,57 @@ func (e *PlaylistLibElement) Unmarshal(data string) error {
 
 func (e *PlaylistLibElement) PlaylistName() string {
 	return e.name
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// PlaylistFileLibElement: a playlist file in the music directory. Unlike a stored playlist, MPD can't change it. It's
+// not a URIHolder because MPD can only load it, not add it as a track
+//----------------------------------------------------------------------------------------------------------------------
+
+type PlaylistFileLibElement struct {
+	uri   string // Path relative to the music directory, with the extension
+	title string // Display title
+}
+
+func NewPlaylistFileLibElement() LibraryPathElement {
+	return &PlaylistFileLibElement{}
+}
+
+func (e *PlaylistFileLibElement) Icon() string {
+	return "ymuse-playlist"
+}
+
+func (e *PlaylistFileLibElement) Label() string {
+	return e.title
+}
+
+func (e *PlaylistFileLibElement) IsFolder() bool {
+	return false
+}
+
+func (e *PlaylistFileLibElement) IsPlayable() bool {
+	return true
+}
+
+func (e *PlaylistFileLibElement) Prefix() string {
+	return "plfile"
+}
+
+func (e *PlaylistFileLibElement) Marshal() string {
+	return joinPathFields(e.uri, e.title)
+}
+
+func (e *PlaylistFileLibElement) Unmarshal(data string) error {
+	fields := splitPathFields(data)
+	if len(fields) != 2 {
+		return fmt.Errorf("failed to unmarshal PlaylistFileLibElement: want 2 fields, got %d", len(fields))
+	}
+	e.uri, e.title = fields[0], fields[1]
+	return nil
+}
+
+func (e *PlaylistFileLibElement) PlaylistName() string {
+	return e.uri
 }
 
 //----------------------------------------------------------------------------------------------------------------------

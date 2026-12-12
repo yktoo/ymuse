@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -57,6 +58,13 @@ var contractLibrary = []contractTrack{
 		{"Artist", "Мумий Тролль"}, {"Title", "Утекай ♫"}, {"Album", "Морская"}, {"Genre", "World"}, {"Date", "1997"}}},
 	{"world/duet.flac", 5, [][2]string{
 		{"Artist", "One"}, {"Artist", "Two"}, {"Title", "Duet"}, {"Album", "Pairs"}, {"Genre", "World"}}},
+}
+
+// contractPlaylistFiles lists the playlist files in the contract library's music directory, with the URIs of their songs
+var contractPlaylistFiles = map[string][]string{
+	"mix.m3u":      {"world/duet.flac", "rock/no artist.flac"},
+	"rock/mix.m3u": {"rock/no artist.flac"},
+	"rock/mix.pls": {"world/duet.flac"},
 }
 
 // contractFiles returns the URIs of the contract library's tracks for which match returns true, sorted
@@ -612,6 +620,50 @@ var contractCases = []contractCase{
 		},
 	},
 	{
+		name: "playlist files in the music directory",
+		run: func(t *testing.T, env contractEnv) {
+			c := env.c
+			for uri, want := range contractPlaylistFiles {
+				// The containing directory lists the file by its full URI
+				dir := strings.TrimSuffix(path.Dir(uri), ".")
+				entries, err := c.ListInfo(dir)
+				if err != nil {
+					t.Fatalf("ListInfo(%q) error = %v", dir, err)
+				}
+				if !slices.ContainsFunc(entries, func(a Attrs) bool { return a["playlist"] == uri }) {
+					t.Errorf("ListInfo(%q) = %v, want it to include playlist %q", dir, entries, uri)
+				}
+
+				// That URI allows to fetch and load it
+				want = slices.Sorted(slices.Values(want))
+				if attrs, err := c.PlaylistContents(uri); err != nil || !slices.Equal(attrsFiles(attrs), want) {
+					t.Errorf("PlaylistContents(%q) = %v, %v, want %q", uri, attrs, err, want)
+				}
+				if err := c.Clear(); err != nil {
+					t.Fatal(err)
+				}
+				if err := c.PlaylistLoad(uri, -1, -1); err != nil {
+					t.Errorf("PlaylistLoad(%q) error = %v", uri, err)
+				}
+				if queue, err := c.PlaylistInfo(-1, -1); err != nil || !slices.Equal(attrsFiles(queue), want) {
+					t.Errorf("queue after PlaylistLoad(%q) = %v, %v, want %q", uri, queue, err, want)
+				}
+			}
+
+			// The name alone doesn't, and the files aren't stored playlists
+			var mpdErr Error
+			if err := c.PlaylistLoad("mix", -1, -1); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf("PlaylistLoad(mix) error = %#v, want ErrorNoExist", err)
+			}
+			if lists, err := c.ListPlaylists(); err != nil || len(lists) != 0 {
+				t.Errorf("ListPlaylists() = %v, %v, want none", lists, err)
+			}
+			if err := c.PlaylistRemove("mix.m3u"); !errors.As(err, &mpdErr) || mpdErr.Code != ErrorNoExist {
+				t.Errorf("PlaylistRemove(mix.m3u) error = %#v, want ErrorNoExist", err)
+			}
+		},
+	},
+	{
 		name: "stats",
 		run: func(t *testing.T, env contractEnv) {
 			st, err := env.c.Stats()
@@ -686,7 +738,11 @@ func TestContract(t *testing.T) {
 				songs[i].Tags = append(songs[i].Tags, mpdtest.Tag{Name: kv[0], Value: kv[1]})
 			}
 		}
-		srv := mpdtest.New(t, mpdtest.Library(songs...))
+		opts := []mpdtest.Option{mpdtest.Library(songs...)}
+		for uri, files := range contractPlaylistFiles {
+			opts = append(opts, mpdtest.PlaylistFile(uri, files...))
+		}
+		srv := mpdtest.New(t, opts...)
 		runContract(t, srv.Network(), srv.Addr(), true)
 	})
 	t.Run("real", func(t *testing.T) {
@@ -739,6 +795,27 @@ func startRealMPD(t *testing.T) (network, addr string) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, flacFile(tr.secs, tr.tags), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for uri, files := range contractPlaylistFiles {
+		// Entries are relative to the playlist's directory
+		var sb strings.Builder
+		if path.Ext(uri) == ".pls" {
+			fmt.Fprintf(&sb, "[playlist]\nNumberOfEntries=%d\n", len(files))
+		}
+		for i, file := range files {
+			entry, err := filepath.Rel(filepath.Dir(filepath.FromSlash(uri)), filepath.FromSlash(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path.Ext(uri) == ".pls" {
+				entry = fmt.Sprintf("File%d=%s", i+1, entry)
+			}
+			fmt.Fprintln(&sb, entry)
+		}
+		if err := os.WriteFile(filepath.Join(musicDir, filepath.FromSlash(uri)), []byte(sb.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

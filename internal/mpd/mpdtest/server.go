@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"net/textproto"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,9 +127,10 @@ func (p *playlist) Append(q *playlist) {
 type server struct {
 	mu              sync.Mutex // Serialises command handling across connections
 	state           string
-	database        []Song         // database of songs
-	index           map[string]int // maps URI to database index
-	playlists       map[string]*playlist
+	database        []Song               // database of songs
+	index           map[string]int       // maps URI to database index
+	playlists       map[string]*playlist // Stored playlists by name
+	playlistFiles   map[string]*playlist // Playlist files in the music directory by URI
 	currentPlaylist *playlist
 	pos             int     // in currentPlaylist
 	elapsed         float64 // Position in the current song, in seconds
@@ -144,8 +146,9 @@ type server struct {
 	quit            chan struct{}            // Closed once the server is shut down
 }
 
-// newServer returns a fresh server state. Its database holds library, or if that's nil, the generated library
-func newServer(library []Song) *server {
+// newServer returns a fresh server state. Its database holds library, or if that's nil, the generated library.
+// playlistFiles maps URIs of playlist files to the URIs of their songs
+func newServer(library []Song, playlistFiles map[string][]string) *server {
 	if library == nil {
 		library = generatedLibrary()
 	}
@@ -154,6 +157,7 @@ func newServer(library []Song) *server {
 		database:        library,
 		index:           make(map[string]int, len(library)),
 		playlists:       make(map[string]*playlist),
+		playlistFiles:   make(map[string]*playlist, len(playlistFiles)),
 		currentPlaylist: newPlaylist(),
 		version:         1,
 		volume:          100,
@@ -166,7 +170,26 @@ func newServer(library []Song) *server {
 	for i, song := range library {
 		s.index[song.File] = i
 	}
+	for uri, files := range playlistFiles {
+		pl := newPlaylist()
+		for _, file := range files {
+			i, ok := s.index[file]
+			if !ok {
+				panic(fmt.Sprintf("mpdtest: playlist file %q refers to unknown song %q", uri, file))
+			}
+			pl.Add(i)
+		}
+		s.playlistFiles[uri] = pl
+	}
 	return s
+}
+
+// findPlaylist returns the stored playlist called name or, if there's none, the playlist file with that URI
+func (s *server) findPlaylist(name string) (pl *playlist, ok bool) {
+	if pl, ok = s.playlists[name]; !ok {
+		pl, ok = s.playlistFiles[name]
+	}
+	return pl, ok
 }
 
 // find returns the database indices of the songs matching the filter in args (see parseFilter), in database order. On
@@ -342,6 +365,11 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 		for _, d := range dirs {
 			printf(p, "directory: %s", d)
 		}
+		for _, file := range slices.Sorted(maps.Keys(s.playlistFiles)) {
+			if strings.TrimSuffix(path.Dir(file), ".") == uri {
+				printf(p, "playlist: %s", file)
+			}
+		}
 		if uri == "" {
 			for _, name := range slices.Sorted(maps.Keys(s.playlists)) {
 				printf(p, "playlist: %s", name)
@@ -400,7 +428,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			ack("too few arguments")
 			return
 		}
-		pl, ok := s.playlists[args[1]]
+		pl, ok := s.findPlaylist(args[1])
 		if !ok {
 			ackWithCode(accErrorNoExist, "No such playlist")
 			return
@@ -457,7 +485,7 @@ func (s *server) writeResponse(p *textproto.Conn, args []string, okLine string, 
 			ack("wrong number of arguments")
 			return
 		}
-		pl, ok := s.playlists[args[1]]
+		pl, ok := s.findPlaylist(args[1])
 		if !ok {
 			ackWithCode(accErrorNoExist, "No such playlist")
 			return
@@ -1011,6 +1039,8 @@ type Server struct {
 	forbidden  map[string]bool // Commands refused for lack of permission, even after authentication
 	library    []Song          // Songs in the database; nil for the generated library
 
+	playlistFiles map[string][]string // Song URIs of the playlist files in the music directory, by the file's URI
+
 	mu      sync.Mutex
 	addr    string                // Address the server is listening on
 	ln      net.Listener          // Listener, open until Close, so the port stays the server's across Kill and Restart
@@ -1056,6 +1086,17 @@ func Forbid(commands ...string) Option {
 // Library replaces the generated library of 100 songs with the given songs, in that order.
 func Library(songs ...Song) Option {
 	return func(f *Server) { f.library = songs }
+}
+
+// PlaylistFile adds a playlist file, such as "rock/mix.m3u", to the music directory, in a directory that also has songs
+// or in the root. It holds the library's songs with the given URIs. Unlike a stored playlist, it can't be changed.
+func PlaylistFile(uri string, songs ...string) Option {
+	return func(f *Server) {
+		if f.playlistFiles == nil {
+			f.playlistFiles = map[string][]string{}
+		}
+		f.playlistFiles[uri] = songs
+	}
 }
 
 // WriteDelay makes the server pause for d before every write to a client, which normally happens once per response
@@ -1118,7 +1159,7 @@ func (f *Server) Addr() string {
 func (f *Server) run() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.srv, f.conns = newServer(f.library), map[net.Conn]struct{}{}
+	f.srv, f.conns = newServer(f.library, f.playlistFiles), map[net.Conn]struct{}{}
 	f.srv.onLine = func(line string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
