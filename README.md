@@ -1,6 +1,6 @@
 [![Latest release](https://img.shields.io/github/v/release/yktoo/ymuse.svg)](https://github.com/yktoo/ymuse/releases/latest)
 [![Releases](https://img.shields.io/github/downloads/yktoo/ymuse/total.svg)](https://github.com/yktoo/ymuse/releases)
-[![License](https://img.shields.io/github/license/yktoo/ymuse.svg)](COPYING)
+[![License](https://img.shields.io/github/license/yktoo/ymuse.svg)](LICENSE)
 [![Go](https://github.com/yktoo/ymuse/actions/workflows/go.yml/badge.svg)](https://github.com/yktoo/ymuse/actions/workflows/go.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/yktoo/ymuse)](https://goreportcard.com/report/github.com/yktoo/ymuse)
 
@@ -108,7 +108,7 @@ lxc --project snapcraft delete --force <base-instance-snapcraft-buildd-...>
 
 ## License
 
-See [COPYING](COPYING).
+See [LICENSE](LICENSE).
 
 ## Credits
 

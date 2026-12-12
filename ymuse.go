@@ -18,6 +18,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"os"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/op/go-logging"
 	"github.com/yktoo/ymuse/internal/config"
+	"github.com/yktoo/ymuse/internal/mpd"
 	"github.com/yktoo/ymuse/internal/player"
 	"github.com/yktoo/ymuse/internal/util"
 )
@@ -36,6 +38,11 @@ var (
 	commit  = "(?)"
 	date    = "(?)"
 )
+
+// license is the text of the Ymuse license
+//
+//go:embed LICENSE
+var license string
 
 func main() {
 	// Initialise the gettext engine
@@ -60,6 +67,7 @@ func main() {
 	// Init application metadata
 	config.AppMetadata.Version = version
 	config.AppMetadata.BuildDate = date
+	config.AppMetadata.License = licenseText()
 
 	// Start the app
 	log.Infof(glib.Local("Ymuse version %s; %s; released %s"), version, commit, date)
@@ -87,4 +95,18 @@ func onActivate(application *gtk.Application) {
 	} else {
 		window.Show()
 	}
+}
+
+// licenseText returns the license information for the About dialog: Ymuse's own license and that of the gompd fork
+func licenseText() string {
+	return "Ymuse is distributed under the Apache License, Version 2.0:\n" +
+		"\n" +
+		license +
+		"\n" +
+		"----------\n" +
+		"\n" +
+		"The MPD client library is based on gompd (https://github.com/fhs/gompd),\n" +
+		"which is distributed under the MIT License:\n" +
+		"\n" +
+		mpd.License
 }

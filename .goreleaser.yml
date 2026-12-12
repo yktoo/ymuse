@@ -23,7 +23,7 @@ archives:
           - ymuse
       wrap_in_directory: 'true'
       files:
-          - COPYING
+          - LICENSE
           - README.md
           - resources/icons/**
           - resources/com.yktoo.ymuse.desktop
