@@ -1,0 +1,104 @@
+## SYNOPSIS
+
+`ymuse` [<OPTION>]
+
+## DESCRIPTION
+
+**ymuse** is an easy, functional, and snappy GTK front-end (client) for
+Music Player Daemon written in Go. It supports both light and dark
+desktop themes.
+
+## OPTIONS
+
+  * `--help`:
+    Show summary of options and exit.
+
+  * `-v`:
+    Verbose logging.
+
+  * `-vv`:
+    More verbose logging.
+
+## KEYBOARD SHORTCUTS
+
+Within the graphical user interface, the following global shortcuts are
+available by default:
+
+### General
+
+  * `Shift+Ctrl+C`:
+    (Re)connect to MPD
+
+  * `Shift+Ctrl+D`:
+    Disconnect from MPD
+
+  * `Shift+Ctrl+I`:
+    MPD Information
+
+  * `Ctrl+O`:
+    MPD Outputs
+
+  * `Ctrl + ,`:
+    Preferences
+
+  * `Ctrl+Q`:
+    Quit
+
+  * `F1`:
+    About
+
+  * `Shift+Ctrl+?`:
+    Keyboard Shortcuts
+
+  * `Ctrl+1`:
+    Switch to Queue tab
+
+  * `Ctrl+2`:
+    Switch to Library tab
+
+  * `Ctrl+3`:
+    Switch to Streams tab
+
+### Player
+
+  * `Ctrl+←`:
+    Previous track
+
+  * `Ctrl+→`:
+    Next track
+
+  * `Ctrl+S`:
+    Stop
+
+  * `Ctrl+P`:
+    Toggle play/pause
+
+  * `Ctrl+U`:
+    Toggle random mode
+
+  * `Ctrl+R`:
+    Toggle repeat mode
+
+  * `Ctrl+N`:
+    Toggle consume mode
+
+  * `Shift+Ctrl+←`:
+    Seek backward
+
+  * `Shift+Ctrl+→`:
+    Seek forward
+
+## BUGS
+
+Please report bugs and feature requests on the upstream issue tracker at:
+<https://github.com/yktoo/ymuse/issues>
+
+## SEE ALSO
+
+mpd(1)
+
+Upstream project homepage: <https://yktoo.com/en/software/ymuse/>
+
+## AUTHOR
+
+**ymuse** was written by Dmitry Kann <yktoo@yktoo.com>.
