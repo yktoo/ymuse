@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv='content-type' content='text/html;charset=utf-8'>
+  <meta name='generator' content='Ronn-NG/v0.10.1 (http://github.com/apjanke/ronn-ng/tree/0.10.1)'>
+  <title>ymuse(1)</title>
+  <style type='text/css' media='all'>
+  /* style: man */
+  body#manpage {margin:0}
+  .mp {max-width:100ex;padding:0 9ex 1ex 4ex}
+  .mp p,.mp pre,.mp ul,.mp ol,.mp dl {margin:0 0 20px 0}
+  .mp h2 {margin:10px 0 0 0}
+  .mp > p,.mp > pre,.mp > ul,.mp > ol,.mp > dl {margin-left:8ex}
+  .mp h3 {margin:0 0 0 4ex}
+  .mp dt {margin:0;clear:left}
+  .mp dt.flush {float:left;width:8ex}
+  .mp dd {margin:0 0 0 9ex}
+  .mp h1,.mp h2,.mp h3,.mp h4 {clear:left}
+  .mp pre {margin-bottom:20px}
+  .mp pre+h2,.mp pre+h3 {margin-top:22px}
+  .mp h2+pre,.mp h3+pre {margin-top:5px}
+  .mp img {display:block;margin:auto}
+  .mp h1.man-title {display:none}
+  .mp,.mp code,.mp pre,.mp tt,.mp kbd,.mp samp,.mp h3,.mp h4 {font-family:monospace;font-size:14px;line-height:1.42857142857143}
+  .mp h2 {font-size:16px;line-height:1.25}
+  .mp h1 {font-size:20px;line-height:2}
+  .mp {text-align:justify;background:#fff}
+  .mp,.mp code,.mp pre,.mp pre code,.mp tt,.mp kbd,.mp samp {color:#131211}
+  .mp h1,.mp h2,.mp h3,.mp h4 {color:#030201}
+  .mp u {text-decoration:underline}
+  .mp code,.mp strong,.mp b {font-weight:bold;color:#131211}
+  .mp em,.mp var {font-style:italic;color:#232221;text-decoration:none}
+  .mp a,.mp a:link,.mp a:hover,.mp a code,.mp a pre,.mp a tt,.mp a kbd,.mp a samp {color:#0000ff}
+  .mp b.man-ref {font-weight:normal;color:#434241}
+  .mp pre {padding:0 4ex}
+  .mp pre code {font-weight:normal;color:#434241}
+  .mp h2+pre,h3+pre {padding-left:0}
+  ol.man-decor,ol.man-decor li {margin:3px 0 10px 0;padding:0;float:left;width:33%;list-style-type:none;text-transform:uppercase;color:#999;letter-spacing:1px}
+  ol.man-decor {width:100%}
+  ol.man-decor li.tl {text-align:left}
+  ol.man-decor li.tc {text-align:center;letter-spacing:4px}
+  ol.man-decor li.tr {text-align:right;float:right}
+  </style>
+</head>
+<!--
+  The following styles are deprecated and will be removed at some point:
+  div#man, div#man ol.man, div#man ol.head, div#man ol.man.
+
+  The .man-page, .man-decor, .man-head, .man-foot, .man-title, and
+  .man-navigation should be used instead.
+-->
+<body id='manpage'>
+  <div class='mp' id='man'>
+
+  <div class='man-navigation' style='display:none'>
+    <a href="#NAME">NAME</a>
+    <a href="#SYNOPSIS">SYNOPSIS</a>
+    <a href="#DESCRIPTION">DESCRIPTION</a>
+    <a href="#OPTIONS">OPTIONS</a>
+    <a href="#KEYBOARD-SHORTCUTS">KEYBOARD SHORTCUTS</a>
+    <a href="#BUGS">BUGS</a>
+    <a href="#SEE-ALSO">SEE ALSO</a>
+    <a href="#AUTHOR">AUTHOR</a>
+  </div>
+
+  <ol class='man-decor man-head man head'>
+    <li class='tl'>ymuse(1)</li>
+    <li class='tc'></li>
+    <li class='tr'>ymuse(1)</li>
+  </ol>
+
+  
+<h2 id="NAME">NAME</h2>
+<p class="man-name">
+  <code>ymuse</code>
+</p>
+<h2 id="SYNOPSIS">SYNOPSIS</h2>
+
+<p><code>ymuse</code> [<var>OPTION</var>]</p>
+
+<h2 id="DESCRIPTION">DESCRIPTION</h2>
+
+<p><strong>ymuse</strong> is an easy, functional, and snappy GTK front-end (client) for
+Music Player Daemon written in Go. It supports both light and dark
+desktop themes.</p>
+
+<h2 id="OPTIONS">OPTIONS</h2>
+
+<dl>
+<dt><code>--help</code></dt>
+<dd>Show summary of options and exit.</dd>
+<dt><code>-v</code></dt>
+<dd>Verbose logging.</dd>
+<dt><code>-vv</code></dt>
+<dd>More verbose logging.</dd>
+</dl>
+
+<h2 id="KEYBOARD-SHORTCUTS">KEYBOARD SHORTCUTS</h2>
+
+<p>Within the graphical user interface, the following global shortcuts are
+available by default:</p>
+
+<h3 id="General">General</h3>
+
+<dl>
+<dt><code>Shift+Ctrl+C</code></dt>
+<dd>(Re)connect to MPD</dd>
+<dt><code>Shift+Ctrl+D</code></dt>
+<dd>Disconnect from MPD</dd>
+<dt><code>Shift+Ctrl+I</code></dt>
+<dd>MPD Information</dd>
+<dt><code>Ctrl+O</code></dt>
+<dd>MPD Outputs</dd>
+<dt><code>Ctrl + ,</code></dt>
+<dd>Preferences</dd>
+<dt><code>Ctrl+Q</code></dt>
+<dd>Quit</dd>
+<dt><code>F1</code></dt>
+<dd>About</dd>
+<dt><code>Shift+Ctrl+?</code></dt>
+<dd>Keyboard Shortcuts</dd>
+<dt><code>Ctrl+1</code></dt>
+<dd>Switch to Queue tab</dd>
+<dt><code>Ctrl+2</code></dt>
+<dd>Switch to Library tab</dd>
+<dt><code>Ctrl+3</code></dt>
+<dd>Switch to Streams tab</dd>
+</dl>
+
+<h3 id="Player">Player</h3>
+
+<dl>
+<dt><code>Ctrl+←</code></dt>
+<dd>Previous track</dd>
+<dt><code>Ctrl+→</code></dt>
+<dd>Next track</dd>
+<dt><code>Ctrl+S</code></dt>
+<dd>Stop</dd>
+<dt><code>Ctrl+P</code></dt>
+<dd>Toggle play/pause</dd>
+<dt><code>Ctrl+U</code></dt>
+<dd>Toggle random mode</dd>
+<dt><code>Ctrl+R</code></dt>
+<dd>Toggle repeat mode</dd>
+<dt><code>Ctrl+N</code></dt>
+<dd>Toggle consume mode</dd>
+<dt><code>Shift+Ctrl+←</code></dt>
+<dd>Seek backward</dd>
+<dt><code>Shift+Ctrl+→</code></dt>
+<dd>Seek forward</dd>
+</dl>
+
+<h2 id="BUGS">BUGS</h2>
+
+<p>Please report bugs and feature requests on the upstream issue tracker at:
+<a href="https://github.com/yktoo/ymuse/issues" data-bare-link="true">https://github.com/yktoo/ymuse/issues</a></p>
+
+<h2 id="SEE-ALSO">SEE ALSO</h2>
+
+<p><span class="man-ref">mpd<span class="s">(1)</span></span></p>
+
+<p>Upstream project homepage: <a href="https://yktoo.com/en/software/ymuse/" data-bare-link="true">https://yktoo.com/en/software/ymuse/</a></p>
+
+<h2 id="AUTHOR">AUTHOR</h2>
+
+<p><strong>ymuse</strong> was written by Dmitry Kann</p>
+
+  <ol class='man-decor man-foot man foot'>
+    <li class='tl'></li>
+    <li class='tc'>December 2026</li>
+    <li class='tr'>ymuse(1)</li>
+  </ol>
+
+  </div>
+</body>
+</html>
