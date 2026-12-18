@@ -1,3 +1,6 @@
+ymuse(1) -- A GTK client for Music Player Daemon (MPD) written in Go
+====
+
 ## SYNOPSIS
 
 `ymuse` [<OPTION>]
