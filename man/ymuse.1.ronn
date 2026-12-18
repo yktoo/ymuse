@@ -101,4 +101,4 @@ Upstream project homepage: <https://yktoo.com/en/software/ymuse/>
 
 ## AUTHOR
 
-**ymuse** was written by Dmitry Kann <yktoo@yktoo.com>.
+**ymuse** was written by Dmitry Kann
